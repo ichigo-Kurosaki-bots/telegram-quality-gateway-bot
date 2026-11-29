@@ -97,7 +97,7 @@ def normalize_genlink(raw_input: str) -> str:
 def build_start_text(message_or_user) -> str:
     user = message_or_user.from_user if hasattr(message_or_user, "from_user") else message_or_user
     username = f"@{user.username}" if user and user.username else (user.first_name if user else "User")
-    text = f"Hello {username}\n\n**Welcome To Aero Gateway Bot\n\n**Im Loyal To My Owner**"
+    text = f"Hello {username}\n\n**Welcome To Aero Gateway Bot**\n\n**Im Loyal To My Owner**"
     if user and user.id in ADMINS:
         text += (
             "\n\n🛠 **Admin Commands:**\n"
