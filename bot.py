@@ -56,7 +56,7 @@ app = Client(
 # In-memory state tracker for admin /add and /edit wizards
 admin_states = {}
 
-QUALITY_OPTIONS = ["480p", "720p", "1080p", "HDRip", "4K"]
+QUALITY_OPTIONS = ["𝟺𝟾𝟶ᴘ", "𝟽𝟸𝟶ᴘ", "𝟷𝟶𝟾𝟶ᴘ", "HDRɪᴘ", "𝟺ᴋ"]
 
 
 def format_bytes(num_bytes: float) -> str:
@@ -114,28 +114,28 @@ def build_start_text(message_or_user) -> str:
 
 def get_start_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("ℹ️ About", callback_data="about_btn")],
+        [InlineKeyboardButton("• ᴀʙᴏᴜᴛ •", callback_data="about_btn")],
         [
-            InlineKeyboardButton("📢 Updates", url=f"https://t.me/{UPDATES_CHANNEL}"),
-            InlineKeyboardButton("💬 Support", url=f"https://t.me/{SUPPORT_GROUP}")
+            InlineKeyboardButton("• ᴜᴘᴅᴀᴛᴇs •", url=f"https://t.me/{UPDATES_CHANNEL}"),
+            InlineKeyboardButton("• sᴜᴘᴘᴏʀᴛ •", url=f"https://t.me/{SUPPORT_GROUP}")
         ]
     ])
 
 
 def get_about_text() -> str:
     return (
-        f"Made for : @{MADE_FOR_BOT}\n"
-        f"Library: pyrogram\n"
-        f"Language : python 3\n"
-        f"Updates : [Aero Unity](https://t.me/{UPDATES_CHANNEL})\n"
-        f"Developer: [Mohammed](https://t.me/{DEVELOPER_USERNAME})\n"
-        f"Build version: {BUILD_VERSION}"
+        f"**Mᴀᴅᴇ Fᴏʀ : @{MADE_FOR_BOT}**\n"
+        f"**Lɪʙʀᴀʀʏ : Pʏʀᴏɢʀᴀᴍ**\n"
+        f"**Lᴀɴɢᴜᴀɢᴇ : Pʏᴛʜᴏɴ 𝟹**\n"
+        f"**ᴜᴘᴅᴀᴛᴇs : [Aero Unity](https://t.me/{UPDATES_CHANNEL})**\n"
+        f"**Dᴇᴠᴇʟᴏᴘᴇʀ : [Mohammed](https://t.me/{DEVELOPER_USERNAME})**\n"
+        f"**Bᴜɪʟᴅ Vᴇʀsɪᴏɴ : {BUILD_VERSION}**"
     )
 
 
 def get_about_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🏠 Home", callback_data="home_btn")]
+        [InlineKeyboardButton("• ʜᴏᴍᴇ •", callback_data="home_btn")]
     ])
 
 
@@ -152,12 +152,12 @@ async def get_usage_stats_text() -> str:
     space_text = f"{format_bytes(disk.used)} / {format_bytes(disk.total)} ({(disk.used / disk.total) * 100:.1f}%)"
 
     return (
-        f"Cpu : {cpu_percent}%\n"
-        f"Ram : {ram_text}\n"
-        f"Space : {space_text}\n"
-        f"Links stored : {links_stored}\n"
-        f"Users : {total_users}\n"
-        f"Status : operational 100 %"
+        f"**Cpu** : {cpu_percent}%\n"
+        f"**Ram** : {ram_text}\n"
+        f"**Space** : {space_text}\n"
+        f"**Links stored** : {links_stored}\n"
+        f"**Users** : {total_users}\n"
+        f"**Status : operational 100 %**"
     )
 
 
@@ -241,13 +241,13 @@ async def start_handler(client: Client, message: Message):
             buttons.append(row)
 
         buttons.append([
-            InlineKeyboardButton("📢 Updates", url=f"https://t.me/{UPDATES_CHANNEL}"),
-            InlineKeyboardButton("💬 Support", url=f"https://t.me/{SUPPORT_GROUP}")
+            InlineKeyboardButton("• ᴜᴘᴅᴀᴛᴇs •", url=f"https://t.me/{UPDATES_CHANNEL}"),
+            InlineKeyboardButton("• sᴜᴘᴘᴏʀᴛ •", url=f"https://t.me/{SUPPORT_GROUP}")
         ])
 
         caption = (
-            f"🎬 **Title:** `{title}`\n"
-            f"🔊 **Audio:** `{audio}`\n\n"
+            f"**Tɪᴛʟᴇ :** `{title}`\n\n"
+            f"**Aᴜᴅɪᴏ :** `{audio}`\n\n"
             f"👇 **Select your preferred quality below:**"
         )
         return await message.reply_text(
@@ -273,7 +273,7 @@ async def usage_command(client: Client, message: Message):
     await status_msg.edit_text(
         stats_text,
         reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("❌ Close", callback_data="close_btn")]
+            [InlineKeyboardButton("• Close •", callback_data="close_btn")]
         ]),
         disable_web_page_preview=True
     )
