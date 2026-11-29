@@ -1,9 +1,11 @@
 import os
 import uuid
 import time
+import shutil
 from datetime import datetime
 from threading import Thread
 import pytz
+import psutil
 from flask import Flask
 from motor.motor_asyncio import AsyncIOMotorClient
 from pyrogram import Client, filters
@@ -16,8 +18,11 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 MONGO_URI = os.environ.get("MONGO_URI", "")
 ADMINS = [int(x) for x in os.environ.get("ADMINS", "").split() if x.isdigit()]
 FILE_STORE_BOT = os.environ.get("FILE_STORE_BOT", "AeroFilesStores_bot").lstrip("@")
+MADE_FOR_BOT = os.environ.get("MADE_FOR_BOT", "Aero_Anime_Index").lstrip("@")
 UPDATES_CHANNEL = os.environ.get("UPDATES_CHANNEL", "Aero_Unity").lstrip("@")
 SUPPORT_GROUP = os.environ.get("SUPPORT_GROUP", "Coders_Grp").lstrip("@")
+DEVELOPER_USERNAME = os.environ.get("DEVELOPER_USERNAME", "Mr_Mohammed_29").lstrip("@")
+BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.2.0")
 TIMEZONE = os.environ.get("TIMEZONE", "Asia/Kolkata")
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -54,6 +59,14 @@ admin_states = {}
 QUALITY_OPTIONS = ["480p", "720p", "1080p", "HDRip", "4K"]
 
 
+def format_bytes(num_bytes: float) -> str:
+    for unit in ["B", "KB", "MB", "GB", "TB"]:
+        if num_bytes < 1024.0:
+            return f"{num_bytes:.1f} {unit}"
+        num_bytes /= 1024.0
+    return f"{num_bytes:.1f} PB"
+
+
 def format_uptime(seconds: float) -> str:
     total_sec = int(seconds)
     days, rem = divmod(total_sec, 86400)
@@ -79,6 +92,73 @@ def normalize_genlink(raw_input: str) -> str:
     if payload.startswith("?start="):
         payload = payload.replace("?start=", "", 1)
     return f"https://t.me/{FILE_STORE_BOT}?start={payload}"
+
+
+def build_start_text(message_or_user) -> str:
+    user = message_or_user.from_user if hasattr(message_or_user, "from_user") else message_or_user
+    username = f"@{user.username}" if user and user.username else (user.first_name if user else "User")
+    text = f"Hello {username}\n\nWelcome"
+    if user and user.id in ADMINS:
+        text += (
+            "\n\n🛠 **Admin Commands:**\n"
+            "• `/add` - Create a new quality post\n"
+            "• `/edit <post_id>` - Edit title, audio, or quality links\n"
+            "• `/delete <post_id>` - Delete a post\n"
+            "• `/posts` - List all saved posts\n"
+            "• `/stats` - View bot statistics\n"
+            "• `/uptime` - Check bot uptime\n"
+            "• `/usage` - View system & bot stats"
+        )
+    return text
+
+
+def get_start_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("ℹ️ About", callback_data="about_btn")],
+        [
+            InlineKeyboardButton("📢 Updates", url=f"https://t.me/{UPDATES_CHANNEL}"),
+            InlineKeyboardButton("💬 Support", url=f"https://t.me/{SUPPORT_GROUP}")
+        ]
+    ])
+
+
+def get_about_text() -> str:
+    return (
+        f"Made for : @{MADE_FOR_BOT}\n"
+        f"Library: pyrogram\n"
+        f"Language : python 3\n"
+        f"Updates : [Aero Unity](https://t.me/{UPDATES_CHANNEL})\n"
+        f"Developer: [Mohammed](https://t.me/{DEVELOPER_USERNAME})\n"
+        f"Build version: {BUILD_VERSION}"
+    )
+
+
+def get_about_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🏠 Home", callback_data="home_btn")]
+    ])
+
+
+async def get_usage_stats_text() -> str:
+    cpu_percent = psutil.cpu_percent(interval=0.3)
+    mem = psutil.virtual_memory()
+    disk = shutil.disk_usage("/")
+
+    total_users = await users_col.count_documents({})
+    all_posts = await posts_col.find({}).to_list(length=None)
+    links_stored = sum(len(p.get("qualities", {})) for p in all_posts)
+
+    ram_text = f"{format_bytes(mem.used)} / {format_bytes(mem.total)} ({mem.percent}%)"
+    space_text = f"{format_bytes(disk.used)} / {format_bytes(disk.total)} ({(disk.used / disk.total) * 100:.1f}%)"
+
+    return (
+        f"Cpu : {cpu_percent}%\n"
+        f"Ram : {ram_text}\n"
+        f"Space : {space_text}\n"
+        f"Links stored : {links_stored}\n"
+        f"Users : {total_users}\n"
+        f"Status : operational 100 %"
+    )
 
 
 def get_add_quality_keyboard(added_qualities: dict):
@@ -176,63 +256,27 @@ async def start_handler(client: Client, message: Message):
             disable_web_page_preview=True
         )
 
-    welcome_text = (
-        f"👋 **Hello {message.from_user.mention}!**\n\n"
-        f"Click any link from our channel to view available qualities and get your file from @{FILE_STORE_BOT}."
-    )
-    if user_id in ADMINS:
-        welcome_text += (
-            "\n\n🛠 **Admin Commands:**\n"
-            "• `/add` - Create a new quality post\n"
-            "• `/edit <post_id>` - Edit title, audio, or quality links\n"
-            "• `/delete <post_id>` - Delete a post\n"
-            "• `/posts` - List all saved posts\n"
-            "• `/stats` - View bot statistics\n"
-            "• `/uptime` - Check bot uptime\n"
-            "• `/usage` - View command & workflow guide"
-        )
-
     await message.reply_text(
-        welcome_text,
-        reply_markup=InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton("📢 Updates Channel", url=f"https://t.me/{UPDATES_CHANNEL}"),
-                InlineKeyboardButton("💬 Support Group", url=f"https://t.me/{SUPPORT_GROUP}")
-            ]
-        ])
+        build_start_text(message),
+        reply_markup=get_start_keyboard(),
+        disable_web_page_preview=True
     )
 
 
 @app.on_message(filters.command("usage") & filters.private)
 async def usage_command(client: Client, message: Message):
     user_id = message.from_user.id
-    if user_id in ADMINS:
-        text = (
-            "📖 **Admin Command & Workflow Guide**\n\n"
-            "1️⃣ **Create a Post:** `/add`\n"
-            "   • Enter Title and Audio\n"
-            "   • Tap qualities (`480p`, `720p`, `1080p`, `HDRip`, `4K`) and paste your `@"
-            f"{FILE_STORE_BOT}` `genlink`\n"
-            "   • Tap **Done & Generate Link** and paste the link into your channel\n\n"
-            "2️⃣ **Edit a Post:** `/edit <post_id>`\n"
-            "   • Update Title or Audio, add/replace quality links, or delete a quality\n\n"
-            "3️⃣ **List Saved Posts:** `/posts`\n"
-            "   • View all saved posts, IDs, qualities, and deep links\n\n"
-            "4️⃣ **Delete a Post:** `/delete <post_id>`\n"
-            "   • Permanently remove a post from MongoDB\n\n"
-            "5️⃣ **Monitor Bot:**\n"
-            "   • `/stats` — User, post, and quality link counts\n"
-            "   • `/uptime` — Current active runtime and IST clock\n"
-            "   • `/cancel` — Exit an active `/add` or `/edit` prompt"
-        )
-    else:
-        text = (
-            "📖 **How to Use This Bot**\n\n"
-            f"1. Open a clickable link posted in our channel.\n"
-            f"2. View the **Title** and **Audio** details.\n"
-            f"3. Tap your desired quality button to open **@{FILE_STORE_BOT}** and receive your file."
-        )
-    await message.reply_text(text, disable_web_page_preview=True)
+    await users_col.update_one({"_id": user_id}, {"$set": {"_id": user_id}}, upsert=True)
+
+    status_msg = await message.reply_text("Extracting stats")
+    stats_text = await get_usage_stats_text()
+    await status_msg.edit_text(
+        stats_text,
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("❌ Close", callback_data="close_btn")]
+        ]),
+        disable_web_page_preview=True
+    )
 
 
 @app.on_message(filters.command("uptime") & filters.private)
@@ -462,12 +506,32 @@ async def wizard_text_handler(client: Client, message: Message):
             )
 
 
-# ================= WIZARD CALLBACK HANDLER =================
+# ================= CALLBACK HANDLER =================
 
 @app.on_callback_query()
 async def callback_handler(client: Client, query: CallbackQuery):
     user_id = query.from_user.id
     data = query.data
+
+    if data == "about_btn":
+        await query.answer()
+        return await query.message.edit_text(
+            get_about_text(),
+            reply_markup=get_about_keyboard(),
+            disable_web_page_preview=True
+        )
+
+    if data == "home_btn":
+        await query.answer()
+        return await query.message.edit_text(
+            build_start_text(query),
+            reply_markup=get_start_keyboard(),
+            disable_web_page_preview=True
+        )
+
+    if data == "close_btn":
+        await query.answer()
+        return await query.message.delete()
 
     if user_id not in admin_states:
         return await query.answer("⚠️ Session expired. Use /add or /edit again.", show_alert=True)
