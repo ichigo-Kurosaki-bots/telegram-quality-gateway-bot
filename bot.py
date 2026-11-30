@@ -233,7 +233,7 @@ async def start_handler(client: Client, message: Message):
         row = []
         for q in QUALITY_OPTIONS:
             if q in qualities:
-                row.append(InlineKeyboardButton(f"🎬 {q}", url=qualities[q]))
+                row.append(InlineKeyboardButton(f"• {q} •", url=qualities[q]))
                 if len(row) == 2:
                     buttons.append(row)
                     row = []
