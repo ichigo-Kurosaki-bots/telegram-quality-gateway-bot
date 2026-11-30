@@ -266,6 +266,9 @@ async def start_handler(client: Client, message: Message):
 @app.on_message(filters.command("usage") & filters.private)
 async def usage_command(client: Client, message: Message):
     user_id = message.from_user.id
+    if user_id not in ADMINS:
+        return await message.reply_text("⛔ **You are not authorized to use this command.**")
+
     await users_col.update_one({"_id": user_id}, {"$set": {"_id": user_id}}, upsert=True)
 
     status_msg = await message.reply_text("Extracting stats")
@@ -277,7 +280,6 @@ async def usage_command(client: Client, message: Message):
         ]),
         disable_web_page_preview=True
     )
-
 
 @app.on_message(filters.command("uptime") & filters.private)
 async def uptime_command(client: Client, message: Message):
@@ -407,18 +409,22 @@ async def cancel_command(client: Client, message: Message):
 
 @app.on_message(filters.command("delete") & filters.private)
 async def delete_post(client: Client, message: Message):
-    if message.from_user.id not in ADMINS:
+    if not message.from_user or message.from_user.id not in ADMINS:
         return await message.reply_text("⛔ **You are not authorized to use this command.**")
-    if len(message.command) < 2:
-        return await message.reply_text("⚠️ **Usage:** `/delete <post_id>`")
 
-    post_id = message.command[1].replace("post_", "").strip()
+    if len(message.command) < 2:
+        return await message.reply_text("⚠️ **Usage:** `/delete <post_id>`\n*(Example: `/delete a1b2c3d4`)*")
+
+    raw_arg = message.command[1].strip()
+    if "start=post_" in raw_arg:
+        raw_arg = raw_arg.split("start=post_", 1)[1]
+    post_id = raw_arg.replace("post_", "").strip().lower()
+
     res = await posts_col.delete_one({"_id": post_id})
     if res.deleted_count:
         await message.reply_text(f"✅ Post `{post_id}` deleted successfully.")
     else:
-        await message.reply_text("❌ Post ID not found.")
-
+        await message.reply_text(f"❌ Post ID `{post_id}` not found. Check `/posts` for valid IDs.")
 
 # ================= WIZARD TEXT INPUT HANDLER =================
 
