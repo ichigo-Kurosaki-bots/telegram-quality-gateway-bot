@@ -24,7 +24,7 @@ MADE_FOR_BOT = os.environ.get("MADE_FOR_BOT", "Aero_Anime_Index").lstrip("@")
 UPDATES_CHANNEL = os.environ.get("UPDATES_CHANNEL", "Aero_Unity").lstrip("@")
 SUPPORT_GROUP = os.environ.get("SUPPORT_GROUP", "Coders_Grp").lstrip("@")
 DEVELOPER_USERNAME = os.environ.get("DEVELOPER_USERNAME", "Mr_Mohammed_29").lstrip("@")
-BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.5.0")
+BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.6.0")
 TIMEZONE = os.environ.get("TIMEZONE", "Asia/Kolkata")
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -63,6 +63,7 @@ admin_states = {}
 
 SEASON_OPTIONS = [f"S{i:02d}" for i in range(1, 21)]
 QUALITY_OPTIONS = ["𝟺𝟾𝟶ᴘ", "𝟽𝟸𝟶ᴘ", "𝟷𝟶𝟾𝟶ᴘ", "HDRɪᴘ", "𝟺ᴋ"]
+COMBINED_QUALITY = "ᴄᴏᴍʙɪɴᴇᴅ"
 
 
 def format_bytes(num_bytes: float) -> str:
@@ -335,6 +336,9 @@ def get_add_quality_keyboard(season: str, added_qualities: dict):
     if row:
         buttons.append(row)
 
+    comb_label = f"✅ {COMBINED_QUALITY}" if COMBINED_QUALITY in added_qualities else f"➕ {COMBINED_QUALITY}"
+    buttons.append([InlineKeyboardButton(comb_label, callback_data=f"add_q_{COMBINED_QUALITY}")])
+
     buttons.append([InlineKeyboardButton("⬅️ Back to Seasons", callback_data="add_back_seasons")])
     buttons.append([InlineKeyboardButton("❌ Cancel", callback_data="wizard_cancel")])
     return InlineKeyboardMarkup(buttons)
@@ -374,6 +378,7 @@ def get_edit_seasons_keyboard(post_id: str, seasons_data: dict):
 
 
 def get_edit_season_qualities_keyboard(post_id: str, season: str, qualities: dict):
+    all_quals = QUALITY_OPTIONS + [COMBINED_QUALITY]
     buttons = []
     row = []
     for q in QUALITY_OPTIONS:
@@ -385,16 +390,18 @@ def get_edit_season_qualities_keyboard(post_id: str, season: str, qualities: dic
     if row:
         buttons.append(row)
 
-    if qualities:
-        rem_row = []
-        for q in QUALITY_OPTIONS:
-            if q in qualities:
-                rem_row.append(InlineKeyboardButton(f"🗑 {q}", callback_data=f"rem_sq_{post_id}_{season}_{q}"))
-                if len(rem_row) == 3:
-                    buttons.append(rem_row)
-                    rem_row = []
-        if rem_row:
-            buttons.append(rem_row)
+    comb_status = "✅" if COMBINED_QUALITY in qualities else "➕"
+    buttons.append([InlineKeyboardButton(f"{comb_status} {COMBINED_QUALITY}", callback_data=f"edit_sq_{post_id}_{season}_{COMBINED_QUALITY}")])
+
+    rem_row = []
+    for q in all_quals:
+        if q in qualities:
+            rem_row.append(InlineKeyboardButton(f"🗑 {q}", callback_data=f"rem_sq_{post_id}_{season}_{q}"))
+            if len(rem_row) == 3:
+                buttons.append(rem_row)
+                rem_row = []
+    if rem_row:
+        buttons.append(rem_row)
 
     buttons.append([InlineKeyboardButton("⬅️ Back to Post Menu", callback_data=f"edit_back_{post_id}")])
     return InlineKeyboardMarkup(buttons)
@@ -420,6 +427,17 @@ def build_user_seasons_keyboard(post_id: str, seasons_dict: dict) -> InlineKeybo
 
 
 def build_user_qualities_keyboard(post_id: str, qualities: dict) -> InlineKeyboardMarkup:
+    # If combined link is set, show only the combined button
+    if COMBINED_QUALITY in qualities and qualities[COMBINED_QUALITY]:
+        return InlineKeyboardMarkup([
+            [InlineKeyboardButton(f"• {COMBINED_QUALITY} •", url=qualities[COMBINED_QUALITY])],
+            [InlineKeyboardButton("⬅️ Back to Seasons", callback_data=f"view_back_{post_id}")],
+            [
+                InlineKeyboardButton("• ᴜᴘᴅᴀᴛᴇs •", url=f"https://t.me/{UPDATES_CHANNEL}"),
+                InlineKeyboardButton("• sᴜᴘᴘᴏʀᴛ •", url=f"https://t.me/{SUPPORT_GROUP}")
+            ]
+        ])
+
     buttons = []
     row = []
     for q in QUALITY_OPTIONS:
@@ -429,7 +447,7 @@ def build_user_qualities_keyboard(post_id: str, qualities: dict) -> InlineKeyboa
                 buttons.append(row)
                 row = []
     for q, link in qualities.items():
-        if q not in QUALITY_OPTIONS:
+        if q not in QUALITY_OPTIONS and q != COMBINED_QUALITY:
             row.append(InlineKeyboardButton(f"• {q} •", url=link))
             if len(row) == 2:
                 buttons.append(row)
