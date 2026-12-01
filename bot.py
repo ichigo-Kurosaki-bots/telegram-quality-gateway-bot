@@ -22,7 +22,7 @@ MADE_FOR_BOT = os.environ.get("MADE_FOR_BOT", "Aero_Anime_Index").lstrip("@")
 UPDATES_CHANNEL = os.environ.get("UPDATES_CHANNEL", "Aero_Unity").lstrip("@")
 SUPPORT_GROUP = os.environ.get("SUPPORT_GROUP", "Coders_Grp").lstrip("@")
 DEVELOPER_USERNAME = os.environ.get("DEVELOPER_USERNAME", "Mr_Mohammed_29").lstrip("@")
-BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.2.0")
+BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.3.0")
 TIMEZONE = os.environ.get("TIMEZONE", "Asia/Kolkata")
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -56,6 +56,7 @@ app = Client(
 # In-memory state tracker for admin /add and /edit wizards
 admin_states = {}
 
+SEASON_OPTIONS = [f"S{i:02d}" for i in range(1, 21)]
 QUALITY_OPTIONS = ["𝟺𝟾𝟶ᴘ", "𝟽𝟸𝟶ᴘ", "𝟷𝟶𝟾𝟶ᴘ", "HDRɪᴘ", "𝟺ᴋ"]
 
 
@@ -94,6 +95,21 @@ def normalize_genlink(raw_input: str) -> str:
     return f"https://t.me/{FILE_STORE_BOT}?start={payload}"
 
 
+def count_total_links(post: dict) -> int:
+    seasons = post.get("seasons", {})
+    if isinstance(seasons, dict) and seasons:
+        return sum(len(q_map) for q_map in seasons.values() if isinstance(q_map, dict))
+    return len(post.get("qualities", {}))
+
+
+def get_sorted_seasons(seasons_dict: dict) -> list:
+    def sort_key(s):
+        if s in SEASON_OPTIONS:
+            return (0, SEASON_OPTIONS.index(s), s)
+        return (1, 0, s)
+    return sorted(seasons_dict.keys(), key=sort_key)
+
+
 def build_start_text(message_or_user) -> str:
     user = message_or_user.from_user if hasattr(message_or_user, "from_user") else message_or_user
     username = f"@{user.username}" if user and user.username else (user.first_name if user else "User")
@@ -101,8 +117,8 @@ def build_start_text(message_or_user) -> str:
     if user and user.id in ADMINS:
         text += (
             "\n\n🛠 **Admin Commands:**\n"
-            "• `/add` - Create a new quality post\n"
-            "• `/edit <post_id>` - Edit title, audio, or quality links\n"
+            "• `/add` - Create a new quality/season post\n"
+            "• `/edit <post_id>` - Edit title, audio, seasons, or links\n"
             "• `/delete <post_id>` - Delete a post\n"
             "• `/posts` - List all saved posts\n"
             "• `/stats` - View bot statistics\n"
@@ -146,7 +162,7 @@ async def get_usage_stats_text() -> str:
 
     total_users = await users_col.count_documents({})
     all_posts = await posts_col.find({}).to_list(length=None)
-    links_stored = sum(len(p.get("qualities", {})) for p in all_posts)
+    links_stored = sum(count_total_links(p) for p in all_posts)
 
     ram_text = f"{format_bytes(mem.used)} / {format_bytes(mem.total)} ({mem.percent}%)"
     space_text = f"{format_bytes(disk.used)} / {format_bytes(disk.total)} ({(disk.used / disk.total) * 100:.1f}%)"
@@ -161,7 +177,38 @@ async def get_usage_stats_text() -> str:
     )
 
 
-def get_add_quality_keyboard(added_qualities: dict):
+def get_add_season_keyboard(seasons_data: dict):
+    buttons = []
+    row = []
+    for s in SEASON_OPTIONS:
+        has_links = bool(seasons_data.get(s))
+        label = f"✅ {s}" if has_links else f"➕ {s}"
+        row.append(InlineKeyboardButton(label, callback_data=f"add_s_{s}"))
+        if len(row) == 4:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+
+    # Show any custom season names added via text
+    custom_seasons = [s for s in get_sorted_seasons(seasons_data) if s not in SEASON_OPTIONS]
+    if custom_seasons:
+        c_row = []
+        for s in custom_seasons:
+            c_row.append(InlineKeyboardButton(f"✅ {s}", callback_data=f"add_s_{s}"))
+            if len(c_row) == 3:
+                buttons.append(c_row)
+                c_row = []
+        if c_row:
+            buttons.append(c_row)
+
+    if any(bool(q_map) for q_map in seasons_data.values()):
+        buttons.append([InlineKeyboardButton("🚀 Done & Generate Link", callback_data="add_finish")])
+    buttons.append([InlineKeyboardButton("❌ Cancel", callback_data="wizard_cancel")])
+    return InlineKeyboardMarkup(buttons)
+
+
+def get_add_quality_keyboard(season: str, added_qualities: dict):
     buttons = []
     row = []
     for q in QUALITY_OPTIONS:
@@ -173,13 +220,12 @@ def get_add_quality_keyboard(added_qualities: dict):
     if row:
         buttons.append(row)
 
-    if added_qualities:
-        buttons.append([InlineKeyboardButton("🚀 Done & Generate Link", callback_data="add_finish")])
+    buttons.append([InlineKeyboardButton("⬅️ Back to Seasons", callback_data="add_back_seasons")])
     buttons.append([InlineKeyboardButton("❌ Cancel", callback_data="wizard_cancel")])
     return InlineKeyboardMarkup(buttons)
 
 
-def get_edit_menu_keyboard(post_id: str, qualities: dict):
+def get_edit_seasons_keyboard(post_id: str, seasons_data: dict):
     buttons = [
         [
             InlineKeyboardButton("✏️ Edit Title", callback_data=f"edit_title_{post_id}"),
@@ -187,9 +233,37 @@ def get_edit_menu_keyboard(post_id: str, qualities: dict):
         ]
     ]
     row = []
+    for s in SEASON_OPTIONS:
+        has_links = bool(seasons_data.get(s))
+        label = f"✅ {s}" if has_links else f"➕ {s}"
+        row.append(InlineKeyboardButton(label, callback_data=f"edit_s_{post_id}_{s}"))
+        if len(row) == 4:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+
+    active_seasons = get_sorted_seasons(seasons_data)
+    if active_seasons:
+        rem_row = []
+        for s in active_seasons:
+            rem_row.append(InlineKeyboardButton(f"🗑 {s}", callback_data=f"rem_s_{post_id}_{s}"))
+            if len(rem_row) == 4:
+                buttons.append(rem_row)
+                rem_row = []
+        if rem_row:
+            buttons.append(rem_row)
+
+    buttons.append([InlineKeyboardButton("✅ Done Editing", callback_data="wizard_cancel")])
+    return InlineKeyboardMarkup(buttons)
+
+
+def get_edit_season_qualities_keyboard(post_id: str, season: str, qualities: dict):
+    buttons = []
+    row = []
     for q in QUALITY_OPTIONS:
         status = "✅" if q in qualities else "➕"
-        row.append(InlineKeyboardButton(f"{status} {q}", callback_data=f"edit_q_{post_id}_{q}"))
+        row.append(InlineKeyboardButton(f"{status} {q}", callback_data=f"edit_sq_{post_id}_{season}_{q}"))
         if len(row) == 3:
             buttons.append(row)
             row = []
@@ -200,14 +274,60 @@ def get_edit_menu_keyboard(post_id: str, qualities: dict):
         rem_row = []
         for q in QUALITY_OPTIONS:
             if q in qualities:
-                rem_row.append(InlineKeyboardButton(f"🗑 {q}", callback_data=f"rem_q_{post_id}_{q}"))
+                rem_row.append(InlineKeyboardButton(f"🗑 {q}", callback_data=f"rem_sq_{post_id}_{season}_{q}"))
                 if len(rem_row) == 3:
                     buttons.append(rem_row)
                     rem_row = []
         if rem_row:
             buttons.append(rem_row)
 
-    buttons.append([InlineKeyboardButton("✅ Done Editing", callback_data="wizard_cancel")])
+    buttons.append([InlineKeyboardButton("⬅️ Back to Post Menu", callback_data=f"edit_back_{post_id}")])
+    return InlineKeyboardMarkup(buttons)
+
+
+def build_user_seasons_keyboard(post_id: str, seasons_dict: dict) -> InlineKeyboardMarkup:
+    buttons = []
+    row = []
+    for s in get_sorted_seasons(seasons_dict):
+        if seasons_dict.get(s):
+            row.append(InlineKeyboardButton(f"• {s} •", url=f"") if False else InlineKeyboardButton(f"• {s} •", callback_data=f"view_s_{post_id}_{s}"))
+            if len(row) == 3:
+                buttons.append(row)
+                row = []
+    if row:
+        buttons.append(row)
+
+    buttons.append([
+        InlineKeyboardButton("• ᴜᴘᴅᴀᴛᴇs •", url=f"https://t.me/{UPDATES_CHANNEL}"),
+        InlineKeyboardButton("• sᴜᴘᴘᴏʀᴛ •", url=f"https://t.me/{SUPPORT_GROUP}")
+    ])
+    return InlineKeyboardMarkup(buttons)
+
+
+def build_user_qualities_keyboard(post_id: str, qualities: dict) -> InlineKeyboardMarkup:
+    buttons = []
+    row = []
+    for q in QUALITY_OPTIONS:
+        if q in qualities:
+            row.append(InlineKeyboardButton(f"• {q} •", url=qualities[q]))
+            if len(row) == 2:
+                buttons.append(row)
+                row = []
+    # Any custom quality key if present
+    for q, link in qualities.items():
+        if q not in QUALITY_OPTIONS:
+            row.append(InlineKeyboardButton(f"• {q} •", url=link))
+            if len(row) == 2:
+                buttons.append(row)
+                row = []
+    if row:
+        buttons.append(row)
+
+    buttons.append([InlineKeyboardButton("⬅️ Back to Seasons", callback_data=f"view_back_{post_id}")])
+    buttons.append([
+        InlineKeyboardButton("• ᴜᴘᴅᴀᴛᴇs •", url=f"https://t.me/{UPDATES_CHANNEL}"),
+        InlineKeyboardButton("• sᴜᴘᴘᴏʀᴛ •", url=f"https://t.me/{SUPPORT_GROUP}")
+    ])
     return InlineKeyboardMarkup(buttons)
 
 
@@ -227,32 +347,24 @@ async def start_handler(client: Client, message: Message):
 
         title = post.get("title", "Unknown Title")
         audio = post.get("audio", "Unknown Audio")
-        qualities = post.get("qualities", {})
+        seasons_dict = post.get("seasons", {})
 
-        buttons = []
-        row = []
-        for q in QUALITY_OPTIONS:
-            if q in qualities:
-                row.append(InlineKeyboardButton(f"• {q} •", url=qualities[q]))
-                if len(row) == 2:
-                    buttons.append(row)
-                    row = []
-        if row:
-            buttons.append(row)
+        # Backward compatibility if an older post only has flat 'qualities'
+        if not seasons_dict and post.get("qualities"):
+            seasons_dict = {"S01": post["qualities"]}
 
-        buttons.append([
-            InlineKeyboardButton("• ᴜᴘᴅᴀᴛᴇs •", url=f"https://t.me/{UPDATES_CHANNEL}"),
-            InlineKeyboardButton("• sᴜᴘᴘᴏʀᴛ •", url=f"https://t.me/{SUPPORT_GROUP}")
-        ])
+        active_seasons = [s for s in get_sorted_seasons(seasons_dict) if seasons_dict.get(s)]
+        if not active_seasons:
+            return await message.reply_text("❌ **No quality links available yet for this post.**")
 
         caption = (
             f"**Tɪᴛʟᴇ :** `{title}`\n\n"
             f"**Aᴜᴅɪᴏ :** `{audio}`\n\n"
-            f"👇 **Select your preferred quality below:**"
+            f"👇 **Select a season below:**"
         )
         return await message.reply_text(
             caption,
-            reply_markup=InlineKeyboardMarkup(buttons),
+            reply_markup=build_user_seasons_keyboard(post_id, seasons_dict),
             disable_web_page_preview=True
         )
 
@@ -281,6 +393,7 @@ async def usage_command(client: Client, message: Message):
         disable_web_page_preview=True
     )
 
+
 @app.on_message(filters.command("uptime") & filters.private)
 async def uptime_command(client: Client, message: Message):
     now_ist = datetime.now(tz).strftime("%Y-%m-%d %H:%M:%S %Z")
@@ -301,7 +414,7 @@ async def stats_command(client: Client, message: Message):
     total_users = await users_col.count_documents({})
     all_posts = await posts_col.find({}).to_list(length=None)
     total_posts = len(all_posts)
-    total_quality_links = sum(len(p.get("qualities", {})) for p in all_posts)
+    total_quality_links = sum(count_total_links(p) for p in all_posts)
     elapsed = format_uptime(time.time() - START_TIME)
 
     await message.reply_text(
@@ -331,13 +444,21 @@ async def list_posts_command(client: Client, message: Message):
         pid = post.get("_id")
         title = post.get("title", "Untitled")
         audio = post.get("audio", "N/A")
-        quals = ", ".join(post.get("qualities", {}).keys()) or "None"
+        seasons_dict = post.get("seasons", {})
+        if not seasons_dict and post.get("qualities"):
+            seasons_dict = {"S01": post["qualities"]}
+
+        season_parts = []
+        for s in get_sorted_seasons(seasons_dict):
+            q_list = ", ".join(seasons_dict[s].keys())
+            season_parts.append(f"{s} [{q_list}]" if q_list else s)
+        seasons_summary = " | ".join(season_parts) or "None"
         deep_link = f"https://t.me/{bot_info.username}?start=post_{pid}"
 
         entry = (
             f"**{idx}. {title}**\n"
             f"   • **ID:** `{pid}` | **Audio:** `{audio}`\n"
-            f"   • **Qualities:** `{quals}`\n"
+            f"   • **Seasons:** `{seasons_summary}`\n"
             f"   • **Link:** `{deep_link}`\n\n"
         )
         if len(current_block) + len(entry) > 3800:
@@ -363,10 +484,11 @@ async def add_post_start(client: Client, message: Message):
         "step": "TITLE",
         "title": "",
         "audio": "",
-        "qualities": {},
+        "seasons": {},
+        "current_season": None,
         "current_q": None
     }
-    await message.reply_text("📝 **Step 1:** Send the **Title** of the movie/series:\n\n*(Send /cancel anytime to abort)*")
+    await message.reply_text("📝 **Step 1:** Send the **Title** of the anime/movie/series:\n\n*(Send /cancel anytime to abort)*")
 
 
 @app.on_message(filters.command("edit") & filters.private)
@@ -377,26 +499,31 @@ async def edit_post_start(client: Client, message: Message):
     if len(message.command) < 2:
         return await message.reply_text("⚠️ **Usage:** `/edit <post_id>`\n*(Example: `/edit a1b2c3d4`)*")
 
-    post_id = message.command[1].replace("post_", "").strip()
+    post_id = message.command[1].replace("post_", "").strip().lower()
     post = await posts_col.find_one({"_id": post_id})
     if not post:
         return await message.reply_text("❌ **Post ID not found.**")
+
+    seasons_data = post.get("seasons", {})
+    if not seasons_data and post.get("qualities"):
+        seasons_data = {"S01": post["qualities"]}
 
     admin_states[message.from_user.id] = {
         "mode": "EDIT",
         "step": "MENU",
         "post_id": post_id,
+        "current_season": None,
         "current_q": None
     }
 
-    added_str = ", ".join(post.get("qualities", {}).keys()) or "None"
+    added_seasons = ", ".join(get_sorted_seasons(seasons_data)) or "None"
     await message.reply_text(
         f"🛠 **Editing Post:** `{post_id}`\n"
         f"🎬 **Title:** `{post.get('title')}`\n"
         f"🔊 **Audio:** `{post.get('audio')}`\n"
-        f"🎞 **Qualities:** `{added_str}`\n\n"
+        f"📺 **Seasons:** `{added_seasons}`\n\n"
         f"Choose what you want to update:",
-        reply_markup=get_edit_menu_keyboard(post_id, post.get("qualities", {}))
+        reply_markup=get_edit_seasons_keyboard(post_id, seasons_data)
     )
 
 
@@ -426,6 +553,7 @@ async def delete_post(client: Client, message: Message):
     else:
         await message.reply_text(f"❌ Post ID `{post_id}` not found. Check `/posts` for valid IDs.")
 
+
 # ================= WIZARD TEXT INPUT HANDLER =================
 
 @app.on_message(
@@ -446,31 +574,47 @@ async def wizard_text_handler(client: Client, message: Message):
         if step == "TITLE":
             state["title"] = message.text.strip()
             state["step"] = "AUDIO"
-            await message.reply_text("🔊 **Step 2:** Send the **Audio** details (e.g., `Telugu + Hindi + English`):")
+            await message.reply_text("🔊 **Step 2:** Send the **Audio** details (e.g., `Japanese + Hindi + English`):")
 
         elif step == "AUDIO":
             state["audio"] = message.text.strip()
-            state["step"] = "SELECT_QUALITY"
+            state["step"] = "SELECT_SEASON"
             await message.reply_text(
                 f"🎬 **Title:** `{state['title']}`\n"
                 f"🔊 **Audio:** `{state['audio']}`\n\n"
-                f"👇 **Step 3:** Click a quality button below to attach your @{FILE_STORE_BOT} `genlink`:",
-                reply_markup=get_add_quality_keyboard(state["qualities"])
+                f"👇 **Step 3:** Select a season (`S01`–`S20`) below or type a custom season name:",
+                reply_markup=get_add_season_keyboard(state["seasons"])
+            )
+
+        elif step == "SELECT_SEASON":
+            custom_season = message.text.strip()
+            if not custom_season:
+                return
+            state["current_season"] = custom_season
+            state["seasons"].setdefault(custom_season, {})
+            state["step"] = "SELECT_QUALITY"
+            await message.reply_text(
+                f"🎬 **Title:** `{state['title']}`\n"
+                f"🔊 **Audio:** `{state['audio']}`\n"
+                f"📺 **Season:** `{custom_season}`\n\n"
+                f"👇 Select a quality to add your @{FILE_STORE_BOT} `genlink`:",
+                reply_markup=get_add_quality_keyboard(custom_season, state["seasons"][custom_season])
             )
 
         elif step == "WAITING_LINK":
             link = normalize_genlink(message.text)
+            season = state["current_season"]
             q = state["current_q"]
-            state["qualities"][q] = link
+            state["seasons"].setdefault(season, {})[q] = link
             state["step"] = "SELECT_QUALITY"
             state["current_q"] = None
 
-            added_list = ", ".join(state["qualities"].keys())
+            added_list = ", ".join(state["seasons"][season].keys())
             await message.reply_text(
-                f"✅ **{q} link saved!**\n`{link}`\n\n"
-                f"📌 **Added Qualities:** `{added_list}`\n\n"
-                f"Select another quality or click **Done & Generate Link**:",
-                reply_markup=get_add_quality_keyboard(state["qualities"]),
+                f"✅ **{season} • {q} link saved!**\n`{link}`\n\n"
+                f"📌 **Added Qualities in {season}:** `{added_list}`\n\n"
+                f"Add another quality for `{season}` or go back to seasons:",
+                reply_markup=get_add_quality_keyboard(season, state["seasons"][season]),
                 disable_web_page_preview=True
             )
 
@@ -483,9 +627,10 @@ async def wizard_text_handler(client: Client, message: Message):
             await posts_col.update_one({"_id": post_id}, {"$set": {"title": new_title}})
             state["step"] = "MENU"
             post = await posts_col.find_one({"_id": post_id})
+            seasons_data = post.get("seasons", {})
             await message.reply_text(
                 f"✅ **Title updated to:** `{new_title}`",
-                reply_markup=get_edit_menu_keyboard(post_id, post.get("qualities", {}))
+                reply_markup=get_edit_seasons_keyboard(post_id, seasons_data)
             )
 
         elif step == "EDIT_AUDIO":
@@ -493,21 +638,27 @@ async def wizard_text_handler(client: Client, message: Message):
             await posts_col.update_one({"_id": post_id}, {"$set": {"audio": new_audio}})
             state["step"] = "MENU"
             post = await posts_col.find_one({"_id": post_id})
+            seasons_data = post.get("seasons", {})
             await message.reply_text(
                 f"✅ **Audio updated to:** `{new_audio}`",
-                reply_markup=get_edit_menu_keyboard(post_id, post.get("qualities", {}))
+                reply_markup=get_edit_seasons_keyboard(post_id, seasons_data)
             )
 
         elif step == "EDIT_LINK":
+            season = state["current_season"]
             q = state["current_q"]
             link = normalize_genlink(message.text)
-            await posts_col.update_one({"_id": post_id}, {"$set": {f"qualities.{q}": link}})
-            state["step"] = "MENU"
+            await posts_col.update_one(
+                {"_id": post_id},
+                {"$set": {f"seasons.{season}.{q}": link}}
+            )
+            state["step"] = "SEASON_MENU"
             state["current_q"] = None
             post = await posts_col.find_one({"_id": post_id})
+            q_map = post.get("seasons", {}).get(season, {})
             await message.reply_text(
-                f"✅ **{q} link updated!**\n`{link}`",
-                reply_markup=get_edit_menu_keyboard(post_id, post.get("qualities", {})),
+                f"✅ **{season} • {q} link updated!**\n`{link}`",
+                reply_markup=get_edit_season_qualities_keyboard(post_id, season, q_map),
                 disable_web_page_preview=True
             )
 
@@ -539,6 +690,57 @@ async def callback_handler(client: Client, query: CallbackQuery):
         await query.answer()
         return await query.message.delete()
 
+    # --- USER SEASON / QUALITY NAVIGATION ---
+    if data.startswith("view_s_"):
+        _, _, post_id, season = data.split("_", 3)
+        post = await posts_col.find_one({"_id": post_id})
+        if not post:
+            return await query.answer("❌ Post not found.", show_alert=True)
+
+        seasons_dict = post.get("seasons", {})
+        if not seasons_dict and post.get("qualities"):
+            seasons_dict = {"S01": post["qualities"]}
+
+        qualities = seasons_dict.get(season, {})
+        if not qualities:
+            return await query.answer("❌ No links for this season.", show_alert=True)
+
+        await query.answer()
+        caption = (
+            f"**Tɪᴛʟᴇ :** `{post.get('title', 'Unknown Title')}`\n\n"
+            f"**Aᴜᴅɪᴏ :** `{post.get('audio', 'Unknown Audio')}`\n\n"
+            f"**Sᴇᴀsᴏɴ :** `{season}`\n\n"
+            f"👇 **Select your preferred quality below:**"
+        )
+        return await query.message.edit_text(
+            caption,
+            reply_markup=build_user_qualities_keyboard(post_id, qualities),
+            disable_web_page_preview=True
+        )
+
+    if data.startswith("view_back_"):
+        post_id = data.replace("view_back_", "", 1)
+        post = await posts_col.find_one({"_id": post_id})
+        if not post:
+            return await query.answer("❌ Post not found.", show_alert=True)
+
+        seasons_dict = post.get("seasons", {})
+        if not seasons_dict and post.get("qualities"):
+            seasons_dict = {"S01": post["qualities"]}
+
+        await query.answer()
+        caption = (
+            f"**Tɪᴛʟᴇ :** `{post.get('title', 'Unknown Title')}`\n\n"
+            f"**Aᴜᴅɪᴏ :** `{post.get('audio', 'Unknown Audio')}`\n\n"
+            f"👇 **Select a season below:**"
+        )
+        return await query.message.edit_text(
+            caption,
+            reply_markup=build_user_seasons_keyboard(post_id, seasons_dict),
+            disable_web_page_preview=True
+        )
+
+    # --- ADMIN WIZARD CALLBACKS ---
     if user_id not in admin_states:
         return await query.answer("⚠️ Session expired. Use /add or /edit again.", show_alert=True)
 
@@ -549,30 +751,62 @@ async def callback_handler(client: Client, query: CallbackQuery):
         return await query.message.edit_text("✅ **Closed.**")
 
     # --- ADD CALLBACKS ---
-    if data.startswith("add_q_"):
-        q = data.replace("add_q_", "")
+    if data.startswith("add_s_"):
+        season = data.replace("add_s_", "", 1)
+        state["current_season"] = season
+        state["seasons"].setdefault(season, {})
+        state["step"] = "SELECT_QUALITY"
+        await query.answer()
+        await query.message.edit_text(
+            f"🎬 **Title:** `{state['title']}`\n"
+            f"🔊 **Audio:** `{state['audio']}`\n"
+            f"📺 **Season:** `{season}`\n\n"
+            f"👇 Select a quality button to attach your @{FILE_STORE_BOT} `genlink`:",
+            reply_markup=get_add_quality_keyboard(season, state["seasons"][season])
+        )
+
+    elif data == "add_back_seasons":
+        state["current_season"] = None
+        state["current_q"] = None
+        state["step"] = "SELECT_SEASON"
+        await query.answer()
+        await query.message.edit_text(
+            f"🎬 **Title:** `{state['title']}`\n"
+            f"🔊 **Audio:** `{state['audio']}`\n\n"
+            f"👇 Select another season (`S01`–`S20`) or click **Done & Generate Link**:",
+            reply_markup=get_add_season_keyboard(state["seasons"])
+        )
+
+    elif data.startswith("add_q_"):
+        q = data.replace("add_q_", "", 1)
+        season = state.get("current_season")
+        if not season:
+            return await query.answer("⚠️ Select a season first.", show_alert=True)
         state["current_q"] = q
         state["step"] = "WAITING_LINK"
+        await query.answer()
         await query.message.edit_text(
-            f"🔗 Send the **@{FILE_STORE_BOT} `genlink`** (or start code) for **{q}**:\n\n"
+            f"📺 **Season:** `{season}` | 🎞 **Quality:** `{q}`\n\n"
+            f"🔗 Send the **@{FILE_STORE_BOT} `genlink`** (or start code) for **{season} {q}**:\n\n"
             f"*(Example: `https://t.me/{FILE_STORE_BOT}?start=xxxxx`)*"
         )
 
     elif data == "add_finish":
-        if not state["qualities"]:
-            return await query.answer("⚠️ Add at least one quality link first!", show_alert=True)
+        cleaned_seasons = {s: q_map for s, q_map in state["seasons"].items() if q_map}
+        if not cleaned_seasons:
+            return await query.answer("⚠️ Add at least one season with a quality link first!", show_alert=True)
 
         post_id = uuid.uuid4().hex[:8]
         await posts_col.insert_one({
             "_id": post_id,
             "title": state["title"],
             "audio": state["audio"],
-            "qualities": state["qualities"]
+            "seasons": cleaned_seasons
         })
 
         bot_info = await client.get_me()
         deep_link = f"https://t.me/{bot_info.username}?start=post_{post_id}"
-        added_qualities = ", ".join(state["qualities"].keys())
+        added_seasons_str = ", ".join(get_sorted_seasons(cleaned_seasons))
 
         del admin_states[user_id]
 
@@ -580,7 +814,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
             f"🎉 **Post Created Successfully!**\n\n"
             f"🎬 **Title:** `{state['title']}`\n"
             f"🔊 **Audio:** `{state['audio']}`\n"
-            f"🎞 **Qualities:** `{added_qualities}`\n"
+            f"📺 **Seasons:** `{added_seasons_str}`\n"
             f"🆔 **Post ID:** `{post_id}`\n\n"
             f"🔗 **Clickable Link:**\n`{deep_link}`\n\n"
             f"📋 **Channel Markdown:**\n`[{state['title']}]({deep_link})`",
@@ -590,36 +824,83 @@ async def callback_handler(client: Client, query: CallbackQuery):
     # --- EDIT CALLBACKS ---
     elif data.startswith("edit_title_"):
         state["step"] = "EDIT_TITLE"
+        await query.answer()
         await query.message.edit_text("✏️ Send the **new Title**:")
 
     elif data.startswith("edit_audio_"):
         state["step"] = "EDIT_AUDIO"
+        await query.answer()
         await query.message.edit_text("🔊 Send the **new Audio** details:")
 
-    elif data.startswith("edit_q_"):
-        parts = data.split("_")
-        post_id = parts[2]
-        q = parts[3]
-        state["post_id"] = post_id
-        state["current_q"] = q
-        state["step"] = "EDIT_LINK"
+    elif data.startswith("edit_s_"):
+        _, _, post_id, season = data.split("_", 3)
+        post = await posts_col.find_one({"_id": post_id})
+        if not post:
+            return await query.answer("❌ Post not found.", show_alert=True)
+        seasons_data = post.get("seasons", {})
+        q_map = seasons_data.get(season, {})
+        state["current_season"] = season
+        state["step"] = "SEASON_MENU"
+        await query.answer()
         await query.message.edit_text(
-            f"🔗 Send the **new @{FILE_STORE_BOT} `genlink`** for **{q}**:"
+            f"🛠 **Post:** `{post_id}` | 📺 **Season:** `{season}`\n\n"
+            f"Add, update, or remove qualities for `{season}`:",
+            reply_markup=get_edit_season_qualities_keyboard(post_id, season, q_map)
         )
 
-    elif data.startswith("rem_q_"):
-        parts = data.split("_")
-        post_id = parts[2]
-        q = parts[3]
-        await posts_col.update_one({"_id": post_id}, {"$unset": {f"qualities.{q}": ""}})
+    elif data.startswith("rem_s_"):
+        _, _, post_id, season = data.split("_", 3)
+        await posts_col.update_one({"_id": post_id}, {"$unset": {f"seasons.{season}": ""}})
         post = await posts_col.find_one({"_id": post_id})
-        await query.answer(f"Removed {q}", show_alert=False)
+        seasons_data = post.get("seasons", {})
+        await query.answer(f"Removed {season}", show_alert=False)
         await query.message.edit_text(
             f"🛠 **Editing Post:** `{post_id}`\n"
             f"🎬 **Title:** `{post.get('title')}`\n"
             f"🔊 **Audio:** `{post.get('audio')}`\n\n"
-            f"Choose another field or quality to update:",
-            reply_markup=get_edit_menu_keyboard(post_id, post.get("qualities", {}))
+            f"Choose another field or season to update:",
+            reply_markup=get_edit_seasons_keyboard(post_id, seasons_data)
+        )
+
+    elif data.startswith("edit_sq_"):
+        _, _, post_id, season, q = data.split("_", 4)
+        state["post_id"] = post_id
+        state["current_season"] = season
+        state["current_q"] = q
+        state["step"] = "EDIT_LINK"
+        await query.answer()
+        await query.message.edit_text(
+            f"🔗 Send the **new @{FILE_STORE_BOT} `genlink`** for **{season} • {q}**:"
+        )
+
+    elif data.startswith("rem_sq_"):
+        _, _, post_id, season, q = data.split("_", 4)
+        await posts_col.update_one({"_id": post_id}, {"$unset": {f"seasons.{season}.{q}": ""}})
+        post = await posts_col.find_one({"_id": post_id})
+        q_map = post.get("seasons", {}).get(season, {})
+        await query.answer(f"Removed {q}", show_alert=False)
+        await query.message.edit_text(
+            f"🛠 **Post:** `{post_id}` | 📺 **Season:** `{season}`\n\n"
+            f"Choose another quality to update:",
+            reply_markup=get_edit_season_qualities_keyboard(post_id, season, q_map)
+        )
+
+    elif data.startswith("edit_back_"):
+        post_id = data.replace("edit_back_", "", 1)
+        post = await posts_col.find_one({"_id": post_id})
+        if not post:
+            return await query.answer("❌ Post not found.", show_alert=True)
+        seasons_data = post.get("seasons", {})
+        state["current_season"] = None
+        state["current_q"] = None
+        state["step"] = "MENU"
+        await query.answer()
+        await query.message.edit_text(
+            f"🛠 **Editing Post:** `{post_id}`\n"
+            f"🎬 **Title:** `{post.get('title')}`\n"
+            f"🔊 **Audio:** `{post.get('audio')}`\n\n"
+            f"Choose what you want to update:",
+            reply_markup=get_edit_seasons_keyboard(post_id, seasons_data)
         )
 
 
