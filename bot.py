@@ -4,6 +4,7 @@ import time
 import shutil
 from datetime import datetime
 from threading import Thread
+import aiohttp
 import pytz
 import psutil
 from flask import Flask
@@ -22,12 +23,15 @@ MADE_FOR_BOT = os.environ.get("MADE_FOR_BOT", "Aero_Anime_Index").lstrip("@")
 UPDATES_CHANNEL = os.environ.get("UPDATES_CHANNEL", "Aero_Unity").lstrip("@")
 SUPPORT_GROUP = os.environ.get("SUPPORT_GROUP", "Coders_Grp").lstrip("@")
 DEVELOPER_USERNAME = os.environ.get("DEVELOPER_USERNAME", "Mr_Mohammed_29").lstrip("@")
-BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.3.0")
+BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.4.0")
 TIMEZONE = os.environ.get("TIMEZONE", "Asia/Kolkata")
 PORT = int(os.environ.get("PORT", 8080))
 
 START_TIME = time.time()
 tz = pytz.timezone(TIMEZONE)
+
+ANILIST_URL = "https://graphql.anilist.co"
+JIKAN_SEARCH_URL = "https://api.jikan.moe/v4/anime"
 
 # ================= FLASK HEALTH CHECK (RENDER 24/7) =================
 web_app = Flask(__name__)
@@ -82,6 +86,82 @@ def format_uptime(seconds: float) -> str:
         parts.append(f"{minutes}m")
     parts.append(f"{secs}s")
     return " ".join(parts)
+
+
+async def fetch_official_anime_meta(title: str) -> dict:
+    """Fetches official genre and rating from AniList (primary) or Jikan/MAL (fallback)."""
+    clean_title = title.strip()
+    meta = {"genre": "N/A", "rating": "N/A"}
+
+    # 1. Official AniList GraphQL API
+    anilist_query = """
+    query ($search: String) {
+      Media (search: $search, type: ANIME) {
+        genres
+        averageScore
+      }
+    }
+    """
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as session:
+            async with session.post(
+                ANILIST_URL,
+                json={"query": anilist_query, "variables": {"search": clean_title}}
+            ) as resp:
+                if resp.status == 200:
+                    payload = await resp.json()
+                    media = (payload.get("data") or {}).get("Media")
+                    if media:
+                        genres = media.get("genres") or []
+                        avg_score = media.get("averageScore")
+                        if genres:
+                            meta["genre"] = ", ".join(genres[:4])
+                        if avg_score is not None:
+                            meta["rating"] = f"{avg_score / 10:.1f}/10"
+                        if meta["genre"] != "N/A" or meta["rating"] != "N/A":
+                            return meta
+    except Exception:
+        pass
+
+    # 2. Official Jikan (MyAnimeList) API fallback
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as session:
+            async with session.get(
+                JIKAN_SEARCH_URL,
+                params={"q": clean_title, "limit": 1}
+            ) as resp:
+                if resp.status == 200:
+                    payload = await resp.json()
+                    results = payload.get("data") or []
+                    if results:
+                        item = results[0]
+                        mal_genres = [g.get("name") for g in (item.get("genres") or []) if g.get("name")]
+                        score = item.get("score")
+                        if mal_genres and meta["genre"] == "N/A":
+                            meta["genre"] = ", ".join(mal_genres[:4])
+                        if score is not None and meta["rating"] == "N/A":
+                            meta["rating"] = f"{float(score):.1f}/10"
+    except Exception:
+        pass
+
+    return meta
+
+
+def format_post_header(post: dict, season: str = None) -> str:
+    title = post.get("title", "Unknown Title")
+    audio = post.get("audio", "Unknown Audio")
+    genre = post.get("genre", "N/A")
+    rating = post.get("rating", "N/A")
+
+    lines = [
+        f"**Tɪᴛʟᴇ :** `{title}`",
+        f"**Aᴜᴅɪᴏ :** `{audio}`",
+        f"**Gᴇɴʀᴇ :** `{genre}`",
+        f"**Rᴀᴛɪɴɢ :** `{rating}`",
+    ]
+    if season:
+        lines.append(f"**Sᴇᴀsᴏɴ :** `{season}`")
+    return "\n\n".join(lines)
 
 
 def normalize_genlink(raw_input: str) -> str:
@@ -190,7 +270,6 @@ def get_add_season_keyboard(seasons_data: dict):
     if row:
         buttons.append(row)
 
-    # Show any custom season names added via text
     custom_seasons = [s for s in get_sorted_seasons(seasons_data) if s not in SEASON_OPTIONS]
     if custom_seasons:
         c_row = []
@@ -290,7 +369,7 @@ def build_user_seasons_keyboard(post_id: str, seasons_dict: dict) -> InlineKeybo
     row = []
     for s in get_sorted_seasons(seasons_dict):
         if seasons_dict.get(s):
-            row.append(InlineKeyboardButton(f"• {s} •", url=f"") if False else InlineKeyboardButton(f"• {s} •", callback_data=f"view_s_{post_id}_{s}"))
+            row.append(InlineKeyboardButton(f"• {s} •", callback_data=f"view_s_{post_id}_{s}"))
             if len(row) == 3:
                 buttons.append(row)
                 row = []
@@ -313,7 +392,6 @@ def build_user_qualities_keyboard(post_id: str, qualities: dict) -> InlineKeyboa
             if len(row) == 2:
                 buttons.append(row)
                 row = []
-    # Any custom quality key if present
     for q, link in qualities.items():
         if q not in QUALITY_OPTIONS:
             row.append(InlineKeyboardButton(f"• {q} •", url=link))
@@ -345,11 +423,17 @@ async def start_handler(client: Client, message: Message):
         if not post:
             return await message.reply_text("❌ **Invalid or expired link!**")
 
-        title = post.get("title", "Unknown Title")
-        audio = post.get("audio", "Unknown Audio")
-        seasons_dict = post.get("seasons", {})
+        # Backfill genre/rating from official API if missing on older records
+        if "genre" not in post or "rating" not in post:
+            meta = await fetch_official_anime_meta(post.get("title", ""))
+            post["genre"] = post.get("genre", meta["genre"])
+            post["rating"] = post.get("rating", meta["rating"])
+            await posts_col.update_one(
+                {"_id": post_id},
+                {"$set": {"genre": post["genre"], "rating": post["rating"]}}
+            )
 
-        # Backward compatibility if an older post only has flat 'qualities'
+        seasons_dict = post.get("seasons", {})
         if not seasons_dict and post.get("qualities"):
             seasons_dict = {"S01": post["qualities"]}
 
@@ -357,11 +441,7 @@ async def start_handler(client: Client, message: Message):
         if not active_seasons:
             return await message.reply_text("❌ **No quality links available yet for this post.**")
 
-        caption = (
-            f"**Tɪᴛʟᴇ :** `{title}`\n\n"
-            f"**Aᴜᴅɪᴏ :** `{audio}`\n\n"
-            f"👇 **Select a season below:**"
-        )
+        caption = f"{format_post_header(post)}\n\n👇 **Select a season below:**"
         return await message.reply_text(
             caption,
             reply_markup=build_user_seasons_keyboard(post_id, seasons_dict),
@@ -444,6 +524,8 @@ async def list_posts_command(client: Client, message: Message):
         pid = post.get("_id")
         title = post.get("title", "Untitled")
         audio = post.get("audio", "N/A")
+        genre = post.get("genre", "N/A")
+        rating = post.get("rating", "N/A")
         seasons_dict = post.get("seasons", {})
         if not seasons_dict and post.get("qualities"):
             seasons_dict = {"S01": post["qualities"]}
@@ -458,6 +540,7 @@ async def list_posts_command(client: Client, message: Message):
         entry = (
             f"**{idx}. {title}**\n"
             f"   • **ID:** `{pid}` | **Audio:** `{audio}`\n"
+            f"   • **Genre:** `{genre}` | **Rating:** `{rating}`\n"
             f"   • **Seasons:** `{seasons_summary}`\n"
             f"   • **Link:** `{deep_link}`\n\n"
         )
@@ -484,6 +567,8 @@ async def add_post_start(client: Client, message: Message):
         "step": "TITLE",
         "title": "",
         "audio": "",
+        "genre": "N/A",
+        "rating": "N/A",
         "seasons": {},
         "current_season": None,
         "current_q": None
@@ -521,6 +606,8 @@ async def edit_post_start(client: Client, message: Message):
         f"🛠 **Editing Post:** `{post_id}`\n"
         f"🎬 **Title:** `{post.get('title')}`\n"
         f"🔊 **Audio:** `{post.get('audio')}`\n"
+        f"🎭 **Genre:** `{post.get('genre', 'N/A')}`\n"
+        f"⭐ **Rating:** `{post.get('rating', 'N/A')}`\n"
         f"📺 **Seasons:** `{added_seasons}`\n\n"
         f"Choose what you want to update:",
         reply_markup=get_edit_seasons_keyboard(post_id, seasons_data)
@@ -574,14 +661,21 @@ async def wizard_text_handler(client: Client, message: Message):
         if step == "TITLE":
             state["title"] = message.text.strip()
             state["step"] = "AUDIO"
-            await message.reply_text("🔊 **Step 2:** Send the **Audio** details (e.g., `Japanese + Hindi + English`):")
+            await message.reply_text("🔊 **Step 2:** Send the **Audio** details (e.g., `Hindi, Tamil, Telugu, English`):")
 
         elif step == "AUDIO":
             state["audio"] = message.text.strip()
+            fetching_msg = await message.reply_text("🔎 Fetching official genre & rating...")
+            meta = await fetch_official_anime_meta(state["title"])
+            state["genre"] = meta["genre"]
+            state["rating"] = meta["rating"]
             state["step"] = "SELECT_SEASON"
-            await message.reply_text(
+
+            await fetching_msg.edit_text(
                 f"🎬 **Title:** `{state['title']}`\n"
-                f"🔊 **Audio:** `{state['audio']}`\n\n"
+                f"🔊 **Audio:** `{state['audio']}`\n"
+                f"🎭 **Genre:** `{state['genre']}`\n"
+                f"⭐ **Rating:** `{state['rating']}`\n\n"
                 f"👇 **Step 3:** Select a season (`S01`–`S20`) below or type a custom season name:",
                 reply_markup=get_add_season_keyboard(state["seasons"])
             )
@@ -596,6 +690,7 @@ async def wizard_text_handler(client: Client, message: Message):
             await message.reply_text(
                 f"🎬 **Title:** `{state['title']}`\n"
                 f"🔊 **Audio:** `{state['audio']}`\n"
+                f"🎭 **Genre:** `{state['genre']}` | ⭐ **Rating:** `{state['rating']}`\n"
                 f"📺 **Season:** `{custom_season}`\n\n"
                 f"👇 Select a quality to add your @{FILE_STORE_BOT} `genlink`:",
                 reply_markup=get_add_quality_keyboard(custom_season, state["seasons"][custom_season])
@@ -624,12 +719,17 @@ async def wizard_text_handler(client: Client, message: Message):
 
         if step == "EDIT_TITLE":
             new_title = message.text.strip()
-            await posts_col.update_one({"_id": post_id}, {"$set": {"title": new_title}})
+            meta = await fetch_official_anime_meta(new_title)
+            await posts_col.update_one(
+                {"_id": post_id},
+                {"$set": {"title": new_title, "genre": meta["genre"], "rating": meta["rating"]}}
+            )
             state["step"] = "MENU"
             post = await posts_col.find_one({"_id": post_id})
             seasons_data = post.get("seasons", {})
             await message.reply_text(
-                f"✅ **Title updated to:** `{new_title}`",
+                f"✅ **Title updated to:** `{new_title}`\n"
+                f"🎭 **Genre:** `{meta['genre']}` | ⭐ **Rating:** `{meta['rating']}`",
                 reply_markup=get_edit_seasons_keyboard(post_id, seasons_data)
             )
 
@@ -706,12 +806,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
             return await query.answer("❌ No links for this season.", show_alert=True)
 
         await query.answer()
-        caption = (
-            f"**Tɪᴛʟᴇ :** `{post.get('title', 'Unknown Title')}`\n\n"
-            f"**Aᴜᴅɪᴏ :** `{post.get('audio', 'Unknown Audio')}`\n\n"
-            f"**Sᴇᴀsᴏɴ :** `{season}`\n\n"
-            f"👇 **Select your preferred quality below:**"
-        )
+        caption = f"{format_post_header(post, season=season)}\n\n👇 **Select your preferred quality below:**"
         return await query.message.edit_text(
             caption,
             reply_markup=build_user_qualities_keyboard(post_id, qualities),
@@ -729,11 +824,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
             seasons_dict = {"S01": post["qualities"]}
 
         await query.answer()
-        caption = (
-            f"**Tɪᴛʟᴇ :** `{post.get('title', 'Unknown Title')}`\n\n"
-            f"**Aᴜᴅɪᴏ :** `{post.get('audio', 'Unknown Audio')}`\n\n"
-            f"👇 **Select a season below:**"
-        )
+        caption = f"{format_post_header(post)}\n\n👇 **Select a season below:**"
         return await query.message.edit_text(
             caption,
             reply_markup=build_user_seasons_keyboard(post_id, seasons_dict),
@@ -760,6 +851,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         await query.message.edit_text(
             f"🎬 **Title:** `{state['title']}`\n"
             f"🔊 **Audio:** `{state['audio']}`\n"
+            f"🎭 **Genre:** `{state['genre']}` | ⭐ **Rating:** `{state['rating']}`\n"
             f"📺 **Season:** `{season}`\n\n"
             f"👇 Select a quality button to attach your @{FILE_STORE_BOT} `genlink`:",
             reply_markup=get_add_quality_keyboard(season, state["seasons"][season])
@@ -772,7 +864,8 @@ async def callback_handler(client: Client, query: CallbackQuery):
         await query.answer()
         await query.message.edit_text(
             f"🎬 **Title:** `{state['title']}`\n"
-            f"🔊 **Audio:** `{state['audio']}`\n\n"
+            f"🔊 **Audio:** `{state['audio']}`\n"
+            f"🎭 **Genre:** `{state['genre']}` | ⭐ **Rating:** `{state['rating']}`\n\n"
             f"👇 Select another season (`S01`–`S20`) or click **Done & Generate Link**:",
             reply_markup=get_add_season_keyboard(state["seasons"])
         )
@@ -801,6 +894,8 @@ async def callback_handler(client: Client, query: CallbackQuery):
             "_id": post_id,
             "title": state["title"],
             "audio": state["audio"],
+            "genre": state.get("genre", "N/A"),
+            "rating": state.get("rating", "N/A"),
             "seasons": cleaned_seasons
         })
 
@@ -814,6 +909,8 @@ async def callback_handler(client: Client, query: CallbackQuery):
             f"🎉 **Post Created Successfully!**\n\n"
             f"🎬 **Title:** `{state['title']}`\n"
             f"🔊 **Audio:** `{state['audio']}`\n"
+            f"🎭 **Genre:** `{state.get('genre', 'N/A')}`\n"
+            f"⭐ **Rating:** `{state.get('rating', 'N/A')}`\n"
             f"📺 **Seasons:** `{added_seasons_str}`\n"
             f"🆔 **Post ID:** `{post_id}`\n\n"
             f"🔗 **Clickable Link:**\n`{deep_link}`\n\n"
