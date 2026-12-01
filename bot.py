@@ -91,7 +91,7 @@ def format_uptime(seconds: float) -> str:
 
 async def play_fetching_animation(message: Message):
     """Shows 5 hexagons filling up over ~1 second, then deletes the status message."""
-    loading_msg = await message.reply_text("Fetching anime\n      ⬡⬡⬡⬡⬡")
+    loading_msg = await message.reply_text("**Fᴇᴛᴄʜɪɴɢ ʟɪɴᴋ\n      ⬡⬡⬡⬡⬡**")
     for filled in range(1, 6):
         bar = ("⬣" * filled) + ("⬡" * (5 - filled))
         try:
@@ -189,11 +189,11 @@ def format_post_header(post: dict, season: str = None) -> str:
     year = post.get("year", "N/A")
 
     lines = [
-        f"**Tɪᴛʟᴇ :** `{title}`",
-        f"**Aᴜᴅɪᴏ :** `{audio}`",
-        f"**Gᴇɴʀᴇ :** `{genre}`",
-        f"**Rᴀᴛɪɴɢ :** `{rating}`",
-        f"**Yᴇᴀʀ :** `{year}`",
+        f"**◍ Tɪᴛʟᴇ :** `{title}`",
+        f"**◍ Aᴜᴅɪᴏ :** `{audio}`",
+        f"**◍ Gᴇɴʀᴇ :** `{genre}`",
+        f"**◍ Rᴀᴛɪɴɢ :** `{rating}`",
+        f"**◍ Yᴇᴀʀ :** `{year}`",
     ]
     if season:
         lines.append(f"**Sᴇᴀsᴏɴ :** `{season}`")
@@ -256,12 +256,12 @@ def get_start_keyboard() -> InlineKeyboardMarkup:
 
 def get_about_text() -> str:
     return (
-        f"**Mᴀᴅᴇ Fᴏʀ : @{MADE_FOR_BOT}**\n"
-        f"**Lɪʙʀᴀʀʏ : Pʏʀᴏɢʀᴀᴍ**\n"
-        f"**Lᴀɴɢᴜᴀɢᴇ : Pʏᴛʜᴏɴ 𝟹**\n"
-        f"**ᴜᴘᴅᴀᴛᴇs : [Aero Unity](https://t.me/{UPDATES_CHANNEL})**\n"
-        f"**Dᴇᴠᴇʟᴏᴘᴇʀ : [Mohammed](https://t.me/{DEVELOPER_USERNAME})**\n"
-        f"**Bᴜɪʟᴅ Vᴇʀsɪᴏɴ : {BUILD_VERSION}**"
+        f"**○ Mᴀᴅᴇ Fᴏʀ : @{MADE_FOR_BOT}**\n"
+        f"**○ Lɪʙʀᴀʀʏ : Pʏʀᴏɢʀᴀᴍ**\n"
+        f"**○ Lᴀɴɢᴜᴀɢᴇ : Pʏᴛʜᴏɴ 𝟹**\n"
+        f"**○ ᴜᴘᴅᴀᴛᴇs : [Aero Unity](https://t.me/{UPDATES_CHANNEL})**\n"
+        f"**○ Dᴇᴠᴇʟᴏᴘᴇʀ : [Mohammed](https://t.me/{DEVELOPER_USERNAME})**\n"
+        f"**○ Bᴜɪʟᴅ Vᴇʀsɪᴏɴ : {BUILD_VERSION}**"
     )
 
 
@@ -284,12 +284,12 @@ async def get_usage_stats_text() -> str:
     space_text = f"{format_bytes(disk.used)} / {format_bytes(disk.total)} ({(disk.used / disk.total) * 100:.1f}%)"
 
     return (
-        f"**Cpu** : {cpu_percent}%\n"
-        f"**Ram** : {ram_text}\n"
-        f"**Space** : {space_text}\n"
-        f"**Links stored** : {links_stored}\n"
-        f"**Users** : {total_users}\n"
-        f"**Status : operational 100 %**"
+        f"**● Cpu** : {cpu_percent}%\n"
+        f"**● Ram** : {ram_text}\n"
+        f"**● Space** : {space_text}\n"
+        f"**● Links stored** : {links_stored}\n"
+        f"**● Users** : {total_users}\n"
+        f"**● Status : operational 100 %**"
     )
 
 
