@@ -24,7 +24,7 @@ MADE_FOR_BOT = os.environ.get("MADE_FOR_BOT", "Aero_Anime_Index").lstrip("@")
 UPDATES_CHANNEL = os.environ.get("UPDATES_CHANNEL", "Aero_Unity").lstrip("@")
 SUPPORT_GROUP = os.environ.get("SUPPORT_GROUP", "Coders_Grp").lstrip("@")
 DEVELOPER_USERNAME = os.environ.get("DEVELOPER_USERNAME", "Mr_Mohammed_29").lstrip("@")
-BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.7.0")
+BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.7.1")
 TIMEZONE = os.environ.get("TIMEZONE", "Asia/Kolkata")
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -1009,7 +1009,8 @@ async def callback_handler(client: Client, query: CallbackQuery):
 
     # --- USER SEASON / QUALITY / COMBINED NAVIGATION ---
     if data.startswith("view_s_"):
-        _, _, post_id, season = data.split("_", 3)
+        payload = data.removeprefix("view_s_")
+        post_id, season = payload.split("_", 1)
         post = await posts_col.find_one({"_id": post_id})
         if not post:
             return await query.answer("❌ Post not found.", show_alert=True)
@@ -1031,7 +1032,8 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     if data.startswith("view_comb_"):
-        _, _, post_id, season = data.split("_", 3)
+        payload = data.removeprefix("view_comb_")
+        post_id, season = payload.split("_", 1)
         post = await posts_col.find_one({"_id": post_id})
         if not post:
             return await query.answer("❌ Post not found.", show_alert=True)
@@ -1054,7 +1056,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     if data.startswith("view_back_"):
-        post_id = data.replace("view_back_", "", 1)
+        post_id = data.removeprefix("view_back_")
         post = await posts_col.find_one({"_id": post_id})
         if not post:
             return await query.answer("❌ Post not found.", show_alert=True)
@@ -1083,7 +1085,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
 
     # --- ADD CALLBACKS ---
     if data.startswith("add_s_"):
-        season = data.replace("add_s_", "", 1)
+        season = data.removeprefix("add_s_")
         state["current_season"] = season
         state["current_q"] = None
         state["is_combined"] = False
@@ -1151,7 +1153,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     elif data.startswith("add_cq_"):
-        q = data.replace("add_cq_", "", 1)
+        q = data.removeprefix("add_cq_")
         season = state.get("current_season")
         if not season:
             return await query.answer("⚠️ Select a season first.", show_alert=True)
@@ -1166,7 +1168,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     elif data.startswith("add_q_"):
-        q = data.replace("add_q_", "", 1)
+        q = data.removeprefix("add_q_")
         season = state.get("current_season")
         if not season:
             return await query.answer("⚠️ Select a season first.", show_alert=True)
@@ -1242,7 +1244,8 @@ async def callback_handler(client: Client, query: CallbackQuery):
         await query.message.edit_text("🔊 Send the **new Audio** details:")
 
     elif data.startswith("edit_s_"):
-        _, _, post_id, season = data.split("_", 3)
+        payload = data.removeprefix("edit_s_")
+        post_id, season = payload.split("_", 1)
         post = await posts_col.find_one({"_id": post_id})
         if not post:
             return await query.answer("❌ Post not found.", show_alert=True)
@@ -1260,7 +1263,8 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     elif data.startswith("edit_comb_menu_"):
-        _, _, _, post_id, season = data.split("_", 4)
+        payload = data.removeprefix("edit_comb_menu_")
+        post_id, season = payload.split("_", 1)
         post = await posts_col.find_one({"_id": post_id})
         if not post:
             return await query.answer("❌ Post not found.", show_alert=True)
@@ -1279,7 +1283,8 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     elif data.startswith("rem_s_"):
-        _, _, post_id, season = data.split("_", 3)
+        payload = data.removeprefix("rem_s_")
+        post_id, season = payload.split("_", 1)
         await posts_col.update_one({"_id": post_id}, {"$unset": {f"seasons.{season}": ""}})
         post = await posts_col.find_one({"_id": post_id})
         seasons_data = post.get("seasons", {})
@@ -1293,7 +1298,11 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     elif data.startswith("edit_csq_"):
-        _, _, _, post_id, season, q = data.split("_", 5)
+        payload = data.removeprefix("edit_csq_")
+        parts = payload.rsplit("_", 2)
+        if len(parts) != 3:
+            return await query.answer("⚠️ Invalid button data.", show_alert=True)
+        post_id, season, q = parts
         state["post_id"] = post_id
         state["current_season"] = season
         state["current_q"] = q
@@ -1305,7 +1314,11 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     elif data.startswith("rem_csq_"):
-        _, _, _, post_id, season, q = data.split("_", 5)
+        payload = data.removeprefix("rem_csq_")
+        parts = payload.rsplit("_", 2)
+        if len(parts) != 3:
+            return await query.answer("⚠️ Invalid button data.", show_alert=True)
+        post_id, season, q = parts
         post = await posts_col.find_one({"_id": post_id})
         q_map = (post or {}).get("seasons", {}).get(season, {})
         comb_map = get_combined_map(q_map.get(COMBINED_QUALITY))
@@ -1328,7 +1341,11 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     elif data.startswith("edit_sq_"):
-        _, _, post_id, season, q = data.split("_", 4)
+        payload = data.removeprefix("edit_sq_")
+        parts = payload.rsplit("_", 2)
+        if len(parts) != 3:
+            return await query.answer("⚠️ Invalid button data.", show_alert=True)
+        post_id, season, q = parts
         state["post_id"] = post_id
         state["current_season"] = season
         state["current_q"] = q
@@ -1340,7 +1357,11 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     elif data.startswith("rem_sq_"):
-        _, _, post_id, season, q = data.split("_", 4)
+        payload = data.removeprefix("rem_sq_")
+        parts = payload.rsplit("_", 2)
+        if len(parts) != 3:
+            return await query.answer("⚠️ Invalid button data.", show_alert=True)
+        post_id, season, q = parts
         await posts_col.update_one({"_id": post_id}, {"$unset": {f"seasons.{season}.{q}": ""}})
         post = await posts_col.find_one({"_id": post_id})
         q_map = post.get("seasons", {}).get(season, {})
@@ -1352,7 +1373,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     elif data.startswith("edit_back_"):
-        post_id = data.replace("edit_back_", "", 1)
+        post_id = data.removeprefix("edit_back_")
         post = await posts_col.find_one({"_id": post_id})
         if not post:
             return await query.answer("❌ Post not found.", show_alert=True)
