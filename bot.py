@@ -24,7 +24,7 @@ MADE_FOR_BOT = os.environ.get("MADE_FOR_BOT", "Aero_Anime_Index").lstrip("@")
 UPDATES_CHANNEL = os.environ.get("UPDATES_CHANNEL", "Aero_Unity").lstrip("@")
 SUPPORT_GROUP = os.environ.get("SUPPORT_GROUP", "Coders_Grp").lstrip("@")
 DEVELOPER_USERNAME = os.environ.get("DEVELOPER_USERNAME", "Mr_Mohammed_29").lstrip("@")
-BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.6.0")
+BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.7.0")
 TIMEZONE = os.environ.get("TIMEZONE", "Asia/Kolkata")
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -212,10 +212,43 @@ def normalize_genlink(raw_input: str) -> str:
     return f"https://t.me/{FILE_STORE_BOT}?start={payload}"
 
 
+def get_combined_map(entry) -> dict:
+    """Normalizes combined data (dict of {quality: link} or legacy string URL)."""
+    if isinstance(entry, dict):
+        return {k: v for k, v in entry.items() if v}
+    if isinstance(entry, str) and entry:
+        return {QUALITY_OPTIONS[1]: entry}
+    return {}
+
+
+def has_any_links(season_data) -> bool:
+    if not isinstance(season_data, dict):
+        return False
+    for k, v in season_data.items():
+        if k == COMBINED_QUALITY:
+            if bool(get_combined_map(v)):
+                return True
+        elif v:
+            return True
+    return False
+
+
+def count_season_links(season_data) -> int:
+    if not isinstance(season_data, dict):
+        return 0
+    total = 0
+    for k, v in season_data.items():
+        if k == COMBINED_QUALITY:
+            total += len(get_combined_map(v))
+        elif v:
+            total += 1
+    return total
+
+
 def count_total_links(post: dict) -> int:
     seasons = post.get("seasons", {})
     if isinstance(seasons, dict) and seasons:
-        return sum(len(q_map) for q_map in seasons.values() if isinstance(q_map, dict))
+        return sum(count_season_links(s_data) for s_data in seasons.values())
     return len(post.get("qualities", {}))
 
 
@@ -298,7 +331,7 @@ def get_add_season_keyboard(seasons_data: dict):
     buttons = []
     row = []
     for s in SEASON_OPTIONS:
-        has_links = bool(seasons_data.get(s))
+        has_links = has_any_links(seasons_data.get(s))
         label = f"✅ {s}" if has_links else f"➕ {s}"
         row.append(InlineKeyboardButton(label, callback_data=f"add_s_{s}"))
         if len(row) == 4:
@@ -318,13 +351,14 @@ def get_add_season_keyboard(seasons_data: dict):
         if c_row:
             buttons.append(c_row)
 
-    if any(bool(q_map) for q_map in seasons_data.values()):
+    if any(has_any_links(q_map) for q_map in seasons_data.values()):
         buttons.append([InlineKeyboardButton("🚀 Done & Generate Link", callback_data="add_finish")])
     buttons.append([InlineKeyboardButton("❌ Cancel", callback_data="wizard_cancel")])
     return InlineKeyboardMarkup(buttons)
 
 
 def get_add_quality_keyboard(season: str, added_qualities: dict):
+    comb_map = get_combined_map(added_qualities.get(COMBINED_QUALITY))
     buttons = []
     row = []
     for q in QUALITY_OPTIONS:
@@ -336,10 +370,27 @@ def get_add_quality_keyboard(season: str, added_qualities: dict):
     if row:
         buttons.append(row)
 
-    comb_label = f"✅ {COMBINED_QUALITY}" if COMBINED_QUALITY in added_qualities else f"➕ {COMBINED_QUALITY}"
-    buttons.append([InlineKeyboardButton(comb_label, callback_data=f"add_q_{COMBINED_QUALITY}")])
+    comb_label = f"✅ {COMBINED_QUALITY} ({len(comb_map)})" if comb_map else f"➕ {COMBINED_QUALITY}"
+    buttons.append([InlineKeyboardButton(comb_label, callback_data="add_comb_menu")])
 
     buttons.append([InlineKeyboardButton("⬅️ Back to Seasons", callback_data="add_back_seasons")])
+    buttons.append([InlineKeyboardButton("❌ Cancel", callback_data="wizard_cancel")])
+    return InlineKeyboardMarkup(buttons)
+
+
+def get_add_combined_quality_keyboard(comb_map: dict):
+    buttons = []
+    row = []
+    for q in QUALITY_OPTIONS:
+        label = f"✅ {q}" if q in comb_map else f"➕ {q}"
+        row.append(InlineKeyboardButton(label, callback_data=f"add_cq_{q}"))
+        if len(row) == 3:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+
+    buttons.append([InlineKeyboardButton("⬅️ Back to Qualities", callback_data="add_back_qualities")])
     buttons.append([InlineKeyboardButton("❌ Cancel", callback_data="wizard_cancel")])
     return InlineKeyboardMarkup(buttons)
 
@@ -353,7 +404,7 @@ def get_edit_seasons_keyboard(post_id: str, seasons_data: dict):
     ]
     row = []
     for s in SEASON_OPTIONS:
-        has_links = bool(seasons_data.get(s))
+        has_links = has_any_links(seasons_data.get(s))
         label = f"✅ {s}" if has_links else f"➕ {s}"
         row.append(InlineKeyboardButton(label, callback_data=f"edit_s_{post_id}_{s}"))
         if len(row) == 4:
@@ -378,7 +429,7 @@ def get_edit_seasons_keyboard(post_id: str, seasons_data: dict):
 
 
 def get_edit_season_qualities_keyboard(post_id: str, season: str, qualities: dict):
-    all_quals = QUALITY_OPTIONS + [COMBINED_QUALITY]
+    comb_map = get_combined_map(qualities.get(COMBINED_QUALITY))
     buttons = []
     row = []
     for q in QUALITY_OPTIONS:
@@ -390,16 +441,18 @@ def get_edit_season_qualities_keyboard(post_id: str, season: str, qualities: dic
     if row:
         buttons.append(row)
 
-    comb_status = "✅" if COMBINED_QUALITY in qualities else "➕"
-    buttons.append([InlineKeyboardButton(f"{comb_status} {COMBINED_QUALITY}", callback_data=f"edit_sq_{post_id}_{season}_{COMBINED_QUALITY}")])
+    comb_status = f"✅ ({len(comb_map)})" if comb_map else "➕"
+    buttons.append([InlineKeyboardButton(f"{comb_status} {COMBINED_QUALITY}", callback_data=f"edit_comb_menu_{post_id}_{season}")])
 
     rem_row = []
-    for q in all_quals:
+    for q in QUALITY_OPTIONS:
         if q in qualities:
             rem_row.append(InlineKeyboardButton(f"🗑 {q}", callback_data=f"rem_sq_{post_id}_{season}_{q}"))
             if len(rem_row) == 3:
                 buttons.append(rem_row)
                 rem_row = []
+    if comb_map:
+        rem_row.append(InlineKeyboardButton(f"🗑 {COMBINED_QUALITY}", callback_data=f"rem_sq_{post_id}_{season}_{COMBINED_QUALITY}"))
     if rem_row:
         buttons.append(rem_row)
 
@@ -407,11 +460,37 @@ def get_edit_season_qualities_keyboard(post_id: str, season: str, qualities: dic
     return InlineKeyboardMarkup(buttons)
 
 
+def get_edit_combined_qualities_keyboard(post_id: str, season: str, comb_map: dict):
+    buttons = []
+    row = []
+    for q in QUALITY_OPTIONS:
+        status = "✅" if q in comb_map else "➕"
+        row.append(InlineKeyboardButton(f"{status} {q}", callback_data=f"edit_csq_{post_id}_{season}_{q}"))
+        if len(row) == 3:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+
+    rem_row = []
+    for q in QUALITY_OPTIONS:
+        if q in comb_map:
+            rem_row.append(InlineKeyboardButton(f"🗑 {q}", callback_data=f"rem_csq_{post_id}_{season}_{q}"))
+            if len(rem_row) == 3:
+                buttons.append(rem_row)
+                rem_row = []
+    if rem_row:
+        buttons.append(rem_row)
+
+    buttons.append([InlineKeyboardButton("⬅️ Back to Season", callback_data=f"edit_s_{post_id}_{season}")])
+    return InlineKeyboardMarkup(buttons)
+
+
 def build_user_seasons_keyboard(post_id: str, seasons_dict: dict) -> InlineKeyboardMarkup:
     buttons = []
     row = []
     for s in get_sorted_seasons(seasons_dict):
-        if seasons_dict.get(s):
+        if has_any_links(seasons_dict.get(s)):
             row.append(InlineKeyboardButton(f"• {s} •", callback_data=f"view_s_{post_id}_{s}"))
             if len(row) == 3:
                 buttons.append(row)
@@ -426,28 +505,17 @@ def build_user_seasons_keyboard(post_id: str, seasons_dict: dict) -> InlineKeybo
     return InlineKeyboardMarkup(buttons)
 
 
-def build_user_qualities_keyboard(post_id: str, qualities: dict) -> InlineKeyboardMarkup:
-    # If combined link is set, show only the combined button
-    if COMBINED_QUALITY in qualities and qualities[COMBINED_QUALITY]:
-        return InlineKeyboardMarkup([
-            [InlineKeyboardButton(f"• {COMBINED_QUALITY} •", url=qualities[COMBINED_QUALITY])],
-            [InlineKeyboardButton("⬅️ Back to Seasons", callback_data=f"view_back_{post_id}")],
-            [
-                InlineKeyboardButton("• ᴜᴘᴅᴀᴛᴇs •", url=f"https://t.me/{UPDATES_CHANNEL}"),
-                InlineKeyboardButton("• sᴜᴘᴘᴏʀᴛ •", url=f"https://t.me/{SUPPORT_GROUP}")
-            ]
-        ])
-
+def build_user_qualities_keyboard(post_id: str, season: str, qualities: dict) -> InlineKeyboardMarkup:
     buttons = []
     row = []
     for q in QUALITY_OPTIONS:
-        if q in qualities:
+        if q in qualities and qualities[q]:
             row.append(InlineKeyboardButton(f"• {q} •", url=qualities[q]))
             if len(row) == 2:
                 buttons.append(row)
                 row = []
     for q, link in qualities.items():
-        if q not in QUALITY_OPTIONS and q != COMBINED_QUALITY:
+        if q not in QUALITY_OPTIONS and q != COMBINED_QUALITY and link:
             row.append(InlineKeyboardButton(f"• {q} •", url=link))
             if len(row) == 2:
                 buttons.append(row)
@@ -455,7 +523,37 @@ def build_user_qualities_keyboard(post_id: str, qualities: dict) -> InlineKeyboa
     if row:
         buttons.append(row)
 
+    comb_map = get_combined_map(qualities.get(COMBINED_QUALITY))
+    if comb_map:
+        buttons.append([InlineKeyboardButton(f"• {COMBINED_QUALITY} •", callback_data=f"view_comb_{post_id}_{season}")])
+
     buttons.append([InlineKeyboardButton("⬅️ Back to Seasons", callback_data=f"view_back_{post_id}")])
+    buttons.append([
+        InlineKeyboardButton("• ᴜᴘᴅᴀᴛᴇs •", url=f"https://t.me/{UPDATES_CHANNEL}"),
+        InlineKeyboardButton("• sᴜᴘᴘᴏʀᴛ •", url=f"https://t.me/{SUPPORT_GROUP}")
+    ])
+    return InlineKeyboardMarkup(buttons)
+
+
+def build_user_combined_qualities_keyboard(post_id: str, season: str, comb_map: dict) -> InlineKeyboardMarkup:
+    buttons = []
+    row = []
+    for q in QUALITY_OPTIONS:
+        if q in comb_map and comb_map[q]:
+            row.append(InlineKeyboardButton(f"• {q} •", url=comb_map[q]))
+            if len(row) == 2:
+                buttons.append(row)
+                row = []
+    for q, link in comb_map.items():
+        if q not in QUALITY_OPTIONS and link:
+            row.append(InlineKeyboardButton(f"• {q} •", url=link))
+            if len(row) == 2:
+                buttons.append(row)
+                row = []
+    if row:
+        buttons.append(row)
+
+    buttons.append([InlineKeyboardButton("⬅️ Back to Qualities", callback_data=f"view_s_{post_id}_{season}")])
     buttons.append([
         InlineKeyboardButton("• ᴜᴘᴅᴀᴛᴇs •", url=f"https://t.me/{UPDATES_CHANNEL}"),
         InlineKeyboardButton("• sᴜᴘᴘᴏʀᴛ •", url=f"https://t.me/{SUPPORT_GROUP}")
@@ -494,7 +592,7 @@ async def start_handler(client: Client, message: Message):
         if not seasons_dict and post.get("qualities"):
             seasons_dict = {"S01": post["qualities"]}
 
-        active_seasons = [s for s in get_sorted_seasons(seasons_dict) if seasons_dict.get(s)]
+        active_seasons = [s for s in get_sorted_seasons(seasons_dict) if has_any_links(seasons_dict.get(s))]
         if not active_seasons:
             return await message.reply_text("❌ **No quality links available yet for this post.**")
 
@@ -590,7 +688,15 @@ async def list_posts_command(client: Client, message: Message):
 
         season_parts = []
         for s in get_sorted_seasons(seasons_dict):
-            q_list = ", ".join(seasons_dict[s].keys())
+            q_map = seasons_dict[s] if isinstance(seasons_dict[s], dict) else {}
+            labels = []
+            for k, v in q_map.items():
+                if k == COMBINED_QUALITY:
+                    c_keys = ", ".join(get_combined_map(v).keys())
+                    labels.append(f"{k}({c_keys})" if c_keys else k)
+                elif v:
+                    labels.append(k)
+            q_list = ", ".join(labels)
             season_parts.append(f"{s} [{q_list}]" if q_list else s)
         seasons_summary = " | ".join(season_parts) or "None"
         deep_link = f"https://t.me/{bot_info.username}?start=post_{pid}"
@@ -631,7 +737,8 @@ async def add_post_start(client: Client, message: Message):
         "year": "N/A",
         "seasons": {},
         "current_season": None,
-        "current_q": None
+        "current_q": None,
+        "is_combined": False
     }
     await message.reply_text("📝 **Step 1:** Send the **Title** of the anime/movie/series:\n\n*(Send /cancel anytime to abort)*")
 
@@ -658,7 +765,8 @@ async def edit_post_start(client: Client, message: Message):
         "step": "MENU",
         "post_id": post_id,
         "current_season": None,
-        "current_q": None
+        "current_q": None,
+        "is_combined": False
     }
 
     added_seasons = ", ".join(get_sorted_seasons(seasons_data)) or "None"
@@ -764,18 +872,35 @@ async def wizard_text_handler(client: Client, message: Message):
             link = normalize_genlink(message.text)
             season = state["current_season"]
             q = state["current_q"]
-            state["seasons"].setdefault(season, {})[q] = link
-            state["step"] = "SELECT_QUALITY"
-            state["current_q"] = None
+            is_combined = state.get("is_combined", False)
+            state["seasons"].setdefault(season, {})
 
-            added_list = ", ".join(state["seasons"][season].keys())
-            await message.reply_text(
-                f"✅ **{season} • {q} link saved!**\n`{link}`\n\n"
-                f"📌 **Added Qualities in {season}:** `{added_list}`\n\n"
-                f"Add another quality for `{season}` or go back to seasons:",
-                reply_markup=get_add_quality_keyboard(season, state["seasons"][season]),
-                disable_web_page_preview=True
-            )
+            if is_combined:
+                comb_map = get_combined_map(state["seasons"][season].get(COMBINED_QUALITY))
+                comb_map[q] = link
+                state["seasons"][season][COMBINED_QUALITY] = comb_map
+                state["step"] = "SELECT_COMBINED_QUALITY"
+                state["current_q"] = None
+                added_list = ", ".join(comb_map.keys())
+                await message.reply_text(
+                    f"✅ **{season} • {COMBINED_QUALITY} ({q}) link saved!**\n`{link}`\n\n"
+                    f"📌 **Added {COMBINED_QUALITY} Qualities in {season}:** `{added_list}`\n\n"
+                    f"Add another quality for `{COMBINED_QUALITY}` or go back:",
+                    reply_markup=get_add_combined_quality_keyboard(comb_map),
+                    disable_web_page_preview=True
+                )
+            else:
+                state["seasons"][season][q] = link
+                state["step"] = "SELECT_QUALITY"
+                state["current_q"] = None
+                added_list = ", ".join(k for k in state["seasons"][season].keys() if k != COMBINED_QUALITY)
+                await message.reply_text(
+                    f"✅ **{season} • {q} link saved!**\n`{link}`\n\n"
+                    f"📌 **Added Qualities in {season}:** `{added_list}`\n\n"
+                    f"Add another quality for `{season}` or go back to seasons:",
+                    reply_markup=get_add_quality_keyboard(season, state["seasons"][season]),
+                    disable_web_page_preview=True
+                )
 
     # --- EDIT MODE ---
     elif state["mode"] == "EDIT":
@@ -819,20 +944,40 @@ async def wizard_text_handler(client: Client, message: Message):
         elif step == "EDIT_LINK":
             season = state["current_season"]
             q = state["current_q"]
+            is_combined = state.get("is_combined", False)
             link = normalize_genlink(message.text)
-            await posts_col.update_one(
-                {"_id": post_id},
-                {"$set": {f"seasons.{season}.{q}": link}}
-            )
-            state["step"] = "SEASON_MENU"
-            state["current_q"] = None
-            post = await posts_col.find_one({"_id": post_id})
-            q_map = post.get("seasons", {}).get(season, {})
-            await message.reply_text(
-                f"✅ **{season} • {q} link updated!**\n`{link}`",
-                reply_markup=get_edit_season_qualities_keyboard(post_id, season, q_map),
-                disable_web_page_preview=True
-            )
+
+            if is_combined:
+                post = await posts_col.find_one({"_id": post_id})
+                s_map = (post or {}).get("seasons", {}).get(season, {})
+                comb_map = get_combined_map(s_map.get(COMBINED_QUALITY))
+                comb_map[q] = link
+                await posts_col.update_one(
+                    {"_id": post_id},
+                    {"$set": {f"seasons.{season}.{COMBINED_QUALITY}": comb_map}}
+                )
+                state["step"] = "COMBINED_MENU"
+                state["current_q"] = None
+                state["is_combined"] = False
+                await message.reply_text(
+                    f"✅ **{season} • {COMBINED_QUALITY} ({q}) link updated!**\n`{link}`",
+                    reply_markup=get_edit_combined_qualities_keyboard(post_id, season, comb_map),
+                    disable_web_page_preview=True
+                )
+            else:
+                await posts_col.update_one(
+                    {"_id": post_id},
+                    {"$set": {f"seasons.{season}.{q}": link}}
+                )
+                state["step"] = "SEASON_MENU"
+                state["current_q"] = None
+                post = await posts_col.find_one({"_id": post_id})
+                q_map = post.get("seasons", {}).get(season, {})
+                await message.reply_text(
+                    f"✅ **{season} • {q} link updated!**\n`{link}`",
+                    reply_markup=get_edit_season_qualities_keyboard(post_id, season, q_map),
+                    disable_web_page_preview=True
+                )
 
 
 # ================= CALLBACK HANDLER =================
@@ -862,7 +1007,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         await query.answer()
         return await query.message.delete()
 
-    # --- USER SEASON / QUALITY NAVIGATION ---
+    # --- USER SEASON / QUALITY / COMBINED NAVIGATION ---
     if data.startswith("view_s_"):
         _, _, post_id, season = data.split("_", 3)
         post = await posts_col.find_one({"_id": post_id})
@@ -874,14 +1019,37 @@ async def callback_handler(client: Client, query: CallbackQuery):
             seasons_dict = {"S01": post["qualities"]}
 
         qualities = seasons_dict.get(season, {})
-        if not qualities:
+        if not has_any_links(qualities):
             return await query.answer("❌ No links for this season.", show_alert=True)
 
         await query.answer()
         caption = f"{format_post_header(post, season=season)}\n\n👇 **Select your preferred quality below:**"
         return await query.message.edit_text(
             caption,
-            reply_markup=build_user_qualities_keyboard(post_id, qualities),
+            reply_markup=build_user_qualities_keyboard(post_id, season, qualities),
+            disable_web_page_preview=True
+        )
+
+    if data.startswith("view_comb_"):
+        _, _, post_id, season = data.split("_", 3)
+        post = await posts_col.find_one({"_id": post_id})
+        if not post:
+            return await query.answer("❌ Post not found.", show_alert=True)
+
+        seasons_dict = post.get("seasons", {})
+        if not seasons_dict and post.get("qualities"):
+            seasons_dict = {"S01": post["qualities"]}
+
+        qualities = seasons_dict.get(season, {})
+        comb_map = get_combined_map(qualities.get(COMBINED_QUALITY))
+        if not comb_map:
+            return await query.answer("❌ No combined quality links available.", show_alert=True)
+
+        await query.answer()
+        caption = f"{format_post_header(post, season=season)}\n\n👇 **Select a {COMBINED_QUALITY} quality below:**"
+        return await query.message.edit_text(
+            caption,
+            reply_markup=build_user_combined_qualities_keyboard(post_id, season, comb_map),
             disable_web_page_preview=True
         )
 
@@ -917,6 +1085,8 @@ async def callback_handler(client: Client, query: CallbackQuery):
     if data.startswith("add_s_"):
         season = data.replace("add_s_", "", 1)
         state["current_season"] = season
+        state["current_q"] = None
+        state["is_combined"] = False
         state["seasons"].setdefault(season, {})
         state["step"] = "SELECT_QUALITY"
         await query.answer()
@@ -930,9 +1100,45 @@ async def callback_handler(client: Client, query: CallbackQuery):
             reply_markup=get_add_quality_keyboard(season, state["seasons"][season])
         )
 
+    elif data == "add_comb_menu":
+        season = state.get("current_season")
+        if not season:
+            return await query.answer("⚠️ Select a season first.", show_alert=True)
+        state["seasons"].setdefault(season, {})
+        comb_map = get_combined_map(state["seasons"][season].get(COMBINED_QUALITY))
+        state["step"] = "SELECT_COMBINED_QUALITY"
+        state["current_q"] = None
+        state["is_combined"] = True
+        await query.answer()
+        await query.message.edit_text(
+            f"🎬 **Title:** `{state['title']}`\n"
+            f"📺 **Season:** `{season}` | 📦 **{COMBINED_QUALITY}**\n\n"
+            f"👇 Select a quality for **{COMBINED_QUALITY}**:",
+            reply_markup=get_add_combined_quality_keyboard(comb_map)
+        )
+
+    elif data == "add_back_qualities":
+        season = state.get("current_season")
+        if not season:
+            return await query.answer("⚠️ Select a season first.", show_alert=True)
+        state["current_q"] = None
+        state["is_combined"] = False
+        state["step"] = "SELECT_QUALITY"
+        await query.answer()
+        await query.message.edit_text(
+            f"🎬 **Title:** `{state['title']}`\n"
+            f"🔊 **Audio:** `{state['audio']}`\n"
+            f"🎭 **Genre:** `{state['genre']}` | ⭐ **Rating:** `{state['rating']}`\n"
+            f"📅 **Year:** `{state['year']}`\n"
+            f"📺 **Season:** `{season}`\n\n"
+            f"👇 Select a quality button to attach your @{FILE_STORE_BOT} `genlink`:",
+            reply_markup=get_add_quality_keyboard(season, state["seasons"].get(season, {}))
+        )
+
     elif data == "add_back_seasons":
         state["current_season"] = None
         state["current_q"] = None
+        state["is_combined"] = False
         state["step"] = "SELECT_SEASON"
         await query.answer()
         await query.message.edit_text(
@@ -944,12 +1150,28 @@ async def callback_handler(client: Client, query: CallbackQuery):
             reply_markup=get_add_season_keyboard(state["seasons"])
         )
 
+    elif data.startswith("add_cq_"):
+        q = data.replace("add_cq_", "", 1)
+        season = state.get("current_season")
+        if not season:
+            return await query.answer("⚠️ Select a season first.", show_alert=True)
+        state["current_q"] = q
+        state["is_combined"] = True
+        state["step"] = "WAITING_LINK"
+        await query.answer()
+        await query.message.edit_text(
+            f"📺 **Season:** `{season}` | 📦 **{COMBINED_QUALITY}** | 🎞 **Quality:** `{q}`\n\n"
+            f"🔗 Send the **@{FILE_STORE_BOT} `genlink`** (or start code) for **{season} {COMBINED_QUALITY} {q}**:\n\n"
+            f"*(Example: `https://t.me/{FILE_STORE_BOT}?start=xxxxx`)*"
+        )
+
     elif data.startswith("add_q_"):
         q = data.replace("add_q_", "", 1)
         season = state.get("current_season")
         if not season:
             return await query.answer("⚠️ Select a season first.", show_alert=True)
         state["current_q"] = q
+        state["is_combined"] = False
         state["step"] = "WAITING_LINK"
         await query.answer()
         await query.message.edit_text(
@@ -959,7 +1181,21 @@ async def callback_handler(client: Client, query: CallbackQuery):
         )
 
     elif data == "add_finish":
-        cleaned_seasons = {s: q_map for s, q_map in state["seasons"].items() if q_map}
+        cleaned_seasons = {}
+        for s, q_map in state["seasons"].items():
+            if not isinstance(q_map, dict):
+                continue
+            cleaned_q = {}
+            for k, v in q_map.items():
+                if k == COMBINED_QUALITY:
+                    c_map = get_combined_map(v)
+                    if c_map:
+                        cleaned_q[k] = c_map
+                elif v:
+                    cleaned_q[k] = v
+            if cleaned_q:
+                cleaned_seasons[s] = cleaned_q
+
         if not cleaned_seasons:
             return await query.answer("⚠️ Add at least one season with a quality link first!", show_alert=True)
 
@@ -1013,12 +1249,33 @@ async def callback_handler(client: Client, query: CallbackQuery):
         seasons_data = post.get("seasons", {})
         q_map = seasons_data.get(season, {})
         state["current_season"] = season
+        state["current_q"] = None
+        state["is_combined"] = False
         state["step"] = "SEASON_MENU"
         await query.answer()
         await query.message.edit_text(
             f"🛠 **Post:** `{post_id}` | 📺 **Season:** `{season}`\n\n"
             f"Add, update, or remove qualities for `{season}`:",
             reply_markup=get_edit_season_qualities_keyboard(post_id, season, q_map)
+        )
+
+    elif data.startswith("edit_comb_menu_"):
+        _, _, _, post_id, season = data.split("_", 4)
+        post = await posts_col.find_one({"_id": post_id})
+        if not post:
+            return await query.answer("❌ Post not found.", show_alert=True)
+        q_map = post.get("seasons", {}).get(season, {})
+        comb_map = get_combined_map(q_map.get(COMBINED_QUALITY))
+        state["post_id"] = post_id
+        state["current_season"] = season
+        state["current_q"] = None
+        state["is_combined"] = True
+        state["step"] = "COMBINED_MENU"
+        await query.answer()
+        await query.message.edit_text(
+            f"🛠 **Post:** `{post_id}` | 📺 **Season:** `{season}` | 📦 **{COMBINED_QUALITY}**\n\n"
+            f"Add, update, or remove qualities for **{COMBINED_QUALITY}**:",
+            reply_markup=get_edit_combined_qualities_keyboard(post_id, season, comb_map)
         )
 
     elif data.startswith("rem_s_"):
@@ -1035,11 +1292,47 @@ async def callback_handler(client: Client, query: CallbackQuery):
             reply_markup=get_edit_seasons_keyboard(post_id, seasons_data)
         )
 
+    elif data.startswith("edit_csq_"):
+        _, _, _, post_id, season, q = data.split("_", 5)
+        state["post_id"] = post_id
+        state["current_season"] = season
+        state["current_q"] = q
+        state["is_combined"] = True
+        state["step"] = "EDIT_LINK"
+        await query.answer()
+        await query.message.edit_text(
+            f"🔗 Send the **new @{FILE_STORE_BOT} `genlink`** for **{season} • {COMBINED_QUALITY} ({q})**:"
+        )
+
+    elif data.startswith("rem_csq_"):
+        _, _, _, post_id, season, q = data.split("_", 5)
+        post = await posts_col.find_one({"_id": post_id})
+        q_map = (post or {}).get("seasons", {}).get(season, {})
+        comb_map = get_combined_map(q_map.get(COMBINED_QUALITY))
+        comb_map.pop(q, None)
+        if comb_map:
+            await posts_col.update_one(
+                {"_id": post_id},
+                {"$set": {f"seasons.{season}.{COMBINED_QUALITY}": comb_map}}
+            )
+        else:
+            await posts_col.update_one(
+                {"_id": post_id},
+                {"$unset": {f"seasons.{season}.{COMBINED_QUALITY}": ""}}
+            )
+        await query.answer(f"Removed {q}", show_alert=False)
+        await query.message.edit_text(
+            f"🛠 **Post:** `{post_id}` | 📺 **Season:** `{season}` | 📦 **{COMBINED_QUALITY}**\n\n"
+            f"Choose another quality to update:",
+            reply_markup=get_edit_combined_qualities_keyboard(post_id, season, comb_map)
+        )
+
     elif data.startswith("edit_sq_"):
         _, _, post_id, season, q = data.split("_", 4)
         state["post_id"] = post_id
         state["current_season"] = season
         state["current_q"] = q
+        state["is_combined"] = False
         state["step"] = "EDIT_LINK"
         await query.answer()
         await query.message.edit_text(
@@ -1066,6 +1359,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         seasons_data = post.get("seasons", {})
         state["current_season"] = None
         state["current_q"] = None
+        state["is_combined"] = False
         state["step"] = "MENU"
         await query.answer()
         await query.message.edit_text(
