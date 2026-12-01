@@ -106,13 +106,12 @@ async def play_fetching_animation(message: Message):
 
 
 async def fetch_official_anime_meta(title: str) -> dict:
-    """Fetches official genre, rating, year, and episode duration from AniList or Jikan."""
+    """Fetches official genre, rating, and year from AniList or Jikan."""
     clean_title = title.strip()
     meta = {
         "genre": "N/A",
         "rating": "N/A",
-        "year": "N/A",
-        "duration": "N/A"
+        "year": "N/A"
     }
 
     # 1. Official AniList GraphQL API
@@ -125,7 +124,6 @@ async def fetch_official_anime_meta(title: str) -> dict:
         startDate {
           year
         }
-        duration
       }
     }
     """
@@ -142,7 +140,6 @@ async def fetch_official_anime_meta(title: str) -> dict:
                         genres = media.get("genres") or []
                         avg_score = media.get("averageScore")
                         year_val = media.get("seasonYear") or ((media.get("startDate") or {}).get("year"))
-                        dur_val = media.get("duration")
 
                         if genres:
                             meta["genre"] = ", ".join(genres[:4])
@@ -150,8 +147,6 @@ async def fetch_official_anime_meta(title: str) -> dict:
                             meta["rating"] = f"{avg_score / 10:.1f}/10"
                         if year_val:
                             meta["year"] = str(year_val)
-                        if dur_val:
-                            meta["duration"] = f"{dur_val}m"
 
                         if any(v != "N/A" for v in meta.values()):
                             return meta
@@ -173,7 +168,6 @@ async def fetch_official_anime_meta(title: str) -> dict:
                         mal_genres = [g.get("name") for g in (item.get("genres") or []) if g.get("name")]
                         score = item.get("score")
                         year_val = item.get("year") or (((item.get("aired") or {}).get("prop") or {}).get("from") or {}).get("year")
-                        dur_raw = item.get("duration")
 
                         if mal_genres and meta["genre"] == "N/A":
                             meta["genre"] = ", ".join(mal_genres[:4])
@@ -181,8 +175,6 @@ async def fetch_official_anime_meta(title: str) -> dict:
                             meta["rating"] = f"{float(score):.1f}/10"
                         if year_val and meta["year"] == "N/A":
                             meta["year"] = str(year_val)
-                        if dur_raw and meta["duration"] == "N/A":
-                            meta["duration"] = str(dur_raw)
     except Exception:
         pass
 
@@ -195,7 +187,6 @@ def format_post_header(post: dict, season: str = None) -> str:
     genre = post.get("genre", "N/A")
     rating = post.get("rating", "N/A")
     year = post.get("year", "N/A")
-    duration = post.get("duration", "N/A")
 
     lines = [
         f"**Tɪᴛʟᴇ :** `{title}`",
@@ -203,7 +194,6 @@ def format_post_header(post: dict, season: str = None) -> str:
         f"**Gᴇɴʀᴇ :** `{genre}`",
         f"**Rᴀᴛɪɴɢ :** `{rating}`",
         f"**Yᴇᴀʀ :** `{year}`",
-        f"**Dᴜʀᴀᴛɪᴏɴ :** `{duration}`",
     ]
     if season:
         lines.append(f"**Sᴇᴀsᴏɴ :** `{season}`")
@@ -472,7 +462,7 @@ async def start_handler(client: Client, message: Message):
             return await message.reply_text("❌ **Invalid or expired link!**")
 
         # Backfill missing metadata from official API if needed
-        missing_fields = [k for k in ("genre", "rating", "year", "duration") if k not in post]
+        missing_fields = [k for k in ("genre", "rating", "year") if k not in post]
         if missing_fields:
             meta = await fetch_official_anime_meta(post.get("title", ""))
             update_doc = {}
@@ -576,7 +566,6 @@ async def list_posts_command(client: Client, message: Message):
         genre = post.get("genre", "N/A")
         rating = post.get("rating", "N/A")
         year = post.get("year", "N/A")
-        duration = post.get("duration", "N/A")
         seasons_dict = post.get("seasons", {})
         if not seasons_dict and post.get("qualities"):
             seasons_dict = {"S01": post["qualities"]}
@@ -592,7 +581,7 @@ async def list_posts_command(client: Client, message: Message):
             f"**{idx}. {title}**\n"
             f"   • **ID:** `{pid}` | **Audio:** `{audio}`\n"
             f"   • **Genre:** `{genre}` | **Rating:** `{rating}`\n"
-            f"   • **Year:** `{year}` | **Duration:** `{duration}`\n"
+            f"   • **Year:** `{year}`\n"
             f"   • **Seasons:** `{seasons_summary}`\n"
             f"   • **Link:** `{deep_link}`\n\n"
         )
@@ -622,7 +611,6 @@ async def add_post_start(client: Client, message: Message):
         "genre": "N/A",
         "rating": "N/A",
         "year": "N/A",
-        "duration": "N/A",
         "seasons": {},
         "current_season": None,
         "current_q": None
@@ -663,7 +651,6 @@ async def edit_post_start(client: Client, message: Message):
         f"🎭 **Genre:** `{post.get('genre', 'N/A')}`\n"
         f"⭐ **Rating:** `{post.get('rating', 'N/A')}`\n"
         f"📅 **Year:** `{post.get('year', 'N/A')}`\n"
-        f"⏳ **Duration:** `{post.get('duration', 'N/A')}`\n"
         f"📺 **Seasons:** `{added_seasons}`\n\n"
         f"Choose what you want to update:",
         reply_markup=get_edit_seasons_keyboard(post_id, seasons_data)
@@ -721,12 +708,11 @@ async def wizard_text_handler(client: Client, message: Message):
 
         elif step == "AUDIO":
             state["audio"] = message.text.strip()
-            fetching_msg = await message.reply_text("🔎 Fetching official genre, rating, year & duration...")
+            fetching_msg = await message.reply_text("🔎 Fetching official genre, rating & year...")
             meta = await fetch_official_anime_meta(state["title"])
             state["genre"] = meta["genre"]
             state["rating"] = meta["rating"]
             state["year"] = meta["year"]
-            state["duration"] = meta["duration"]
             state["step"] = "SELECT_SEASON"
 
             await fetching_msg.edit_text(
@@ -734,8 +720,7 @@ async def wizard_text_handler(client: Client, message: Message):
                 f"🔊 **Audio:** `{state['audio']}`\n"
                 f"🎭 **Genre:** `{state['genre']}`\n"
                 f"⭐ **Rating:** `{state['rating']}`\n"
-                f"📅 **Year:** `{state['year']}`\n"
-                f"⏳ **Duration:** `{state['duration']}`\n\n"
+                f"📅 **Year:** `{state['year']}`\n\n"
                 f"👇 **Step 3:** Select a season (`S01`–`S20`) below or type a custom season name:",
                 reply_markup=get_add_season_keyboard(state["seasons"])
             )
@@ -751,7 +736,7 @@ async def wizard_text_handler(client: Client, message: Message):
                 f"🎬 **Title:** `{state['title']}`\n"
                 f"🔊 **Audio:** `{state['audio']}`\n"
                 f"🎭 **Genre:** `{state['genre']}` | ⭐ **Rating:** `{state['rating']}`\n"
-                f"📅 **Year:** `{state['year']}` | ⏳ **Duration:** `{state['duration']}`\n"
+                f"📅 **Year:** `{state['year']}`\n"
                 f"📺 **Season:** `{custom_season}`\n\n"
                 f"👇 Select a quality to add your @{FILE_STORE_BOT} `genlink`:",
                 reply_markup=get_add_quality_keyboard(custom_season, state["seasons"][custom_season])
@@ -788,8 +773,7 @@ async def wizard_text_handler(client: Client, message: Message):
                         "title": new_title,
                         "genre": meta["genre"],
                         "rating": meta["rating"],
-                        "year": meta["year"],
-                        "duration": meta["duration"]
+                        "year": meta["year"]
                     }
                 }
             )
@@ -799,7 +783,7 @@ async def wizard_text_handler(client: Client, message: Message):
             await message.reply_text(
                 f"✅ **Title updated to:** `{new_title}`\n"
                 f"🎭 **Genre:** `{meta['genre']}` | ⭐ **Rating:** `{meta['rating']}`\n"
-                f"📅 **Year:** `{meta['year']}` | ⏳ **Duration:** `{meta['duration']}`",
+                f"📅 **Year:** `{meta['year']}`",
                 reply_markup=get_edit_seasons_keyboard(post_id, seasons_data)
             )
 
@@ -922,7 +906,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
             f"🎬 **Title:** `{state['title']}`\n"
             f"🔊 **Audio:** `{state['audio']}`\n"
             f"🎭 **Genre:** `{state['genre']}` | ⭐ **Rating:** `{state['rating']}`\n"
-            f"📅 **Year:** `{state['year']}` | ⏳ **Duration:** `{state['duration']}`\n"
+            f"📅 **Year:** `{state['year']}`\n"
             f"📺 **Season:** `{season}`\n\n"
             f"👇 Select a quality button to attach your @{FILE_STORE_BOT} `genlink`:",
             reply_markup=get_add_quality_keyboard(season, state["seasons"][season])
@@ -937,7 +921,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
             f"🎬 **Title:** `{state['title']}`\n"
             f"🔊 **Audio:** `{state['audio']}`\n"
             f"🎭 **Genre:** `{state['genre']}` | ⭐ **Rating:** `{state['rating']}`\n"
-            f"📅 **Year:** `{state['year']}` | ⏳ **Duration:** `{state['duration']}`\n\n"
+            f"📅 **Year:** `{state['year']}`\n\n"
             f"👇 Select another season (`S01`–`S20`) or click **Done & Generate Link**:",
             reply_markup=get_add_season_keyboard(state["seasons"])
         )
@@ -969,7 +953,6 @@ async def callback_handler(client: Client, query: CallbackQuery):
             "genre": state.get("genre", "N/A"),
             "rating": state.get("rating", "N/A"),
             "year": state.get("year", "N/A"),
-            "duration": state.get("duration", "N/A"),
             "seasons": cleaned_seasons
         })
 
@@ -986,7 +969,6 @@ async def callback_handler(client: Client, query: CallbackQuery):
             f"🎭 **Genre:** `{state.get('genre', 'N/A')}`\n"
             f"⭐ **Rating:** `{state.get('rating', 'N/A')}`\n"
             f"📅 **Year:** `{state.get('year', 'N/A')}`\n"
-            f"⏳ **Duration:** `{state.get('duration', 'N/A')}`\n"
             f"📺 **Seasons:** `{added_seasons_str}`\n"
             f"🆔 **Post ID:** `{post_id}`\n\n"
             f"🔗 **Clickable Link:**\n`{deep_link}`\n\n"
