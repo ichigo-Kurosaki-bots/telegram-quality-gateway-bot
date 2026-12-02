@@ -24,7 +24,7 @@ MADE_FOR_BOT = os.environ.get("MADE_FOR_BOT", "Aero_Anime_Index").lstrip("@")
 UPDATES_CHANNEL = os.environ.get("UPDATES_CHANNEL", "Aero_Unity").lstrip("@")
 SUPPORT_GROUP = os.environ.get("SUPPORT_GROUP", "Coders_Grp").lstrip("@")
 DEVELOPER_USERNAME = os.environ.get("DEVELOPER_USERNAME", "Mr_Mohammed_29").lstrip("@")
-BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.7.1")
+BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.7.2")
 TIMEZONE = os.environ.get("TIMEZONE", "Asia/Kolkata")
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -202,10 +202,12 @@ def format_post_header(post: dict, season: str = None) -> str:
 
 
 def normalize_genlink(raw_input: str) -> str:
-    """Accepts a full t.me URL or a raw start payload/genlink and normalizes it."""
+    """Accepts any full URL (including shorteners like shrtfly/shrtslug or t.me) or a raw start payload."""
     val = raw_input.strip()
-    if val.startswith(("https://t.me/", "http://t.me/", "https://telegram.me/")):
+    if val.startswith(("https://", "http://")):
         return val
+    if val.startswith("telegram.me/"):
+        return f"https://{val}"
     payload = val.lstrip("/")
     if payload.startswith("?start="):
         payload = payload.replace("?start=", "", 1)
@@ -864,7 +866,7 @@ async def wizard_text_handler(client: Client, message: Message):
                 f"🎭 **Genre:** `{state['genre']}` | ⭐ **Rating:** `{state['rating']}`\n"
                 f"📅 **Year:** `{state['year']}`\n"
                 f"📺 **Season:** `{custom_season}`\n\n"
-                f"👇 Select a quality to add your @{FILE_STORE_BOT} `genlink`:",
+                f"👇 Select a quality to add your link (short link or @{FILE_STORE_BOT} `genlink`):",
                 reply_markup=get_add_quality_keyboard(custom_season, state["seasons"][custom_season])
             )
 
@@ -1098,7 +1100,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
             f"🎭 **Genre:** `{state['genre']}` | ⭐ **Rating:** `{state['rating']}`\n"
             f"📅 **Year:** `{state['year']}`\n"
             f"📺 **Season:** `{season}`\n\n"
-            f"👇 Select a quality button to attach your @{FILE_STORE_BOT} `genlink`:",
+            f"👇 Select a quality button to attach your link (short link or @{FILE_STORE_BOT} `genlink`):",
             reply_markup=get_add_quality_keyboard(season, state["seasons"][season])
         )
 
@@ -1133,7 +1135,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
             f"🎭 **Genre:** `{state['genre']}` | ⭐ **Rating:** `{state['rating']}`\n"
             f"📅 **Year:** `{state['year']}`\n"
             f"📺 **Season:** `{season}`\n\n"
-            f"👇 Select a quality button to attach your @{FILE_STORE_BOT} `genlink`:",
+            f"👇 Select a quality button to attach your link (short link or @{FILE_STORE_BOT} `genlink`):",
             reply_markup=get_add_quality_keyboard(season, state["seasons"].get(season, {}))
         )
 
@@ -1163,8 +1165,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         await query.answer()
         await query.message.edit_text(
             f"📺 **Season:** `{season}` | 📦 **{COMBINED_QUALITY}** | 🎞 **Quality:** `{q}`\n\n"
-            f"🔗 Send the **@{FILE_STORE_BOT} `genlink`** (or start code) for **{season} {COMBINED_QUALITY} {q}**:\n\n"
-            f"*(Example: `https://t.me/{FILE_STORE_BOT}?start=xxxxx`)*"
+            f"🔗 Send the **short link** (e.g. `https://shrtslug.biz/99YtQ`) or **@{FILE_STORE_BOT} `genlink`** for **{season} {COMBINED_QUALITY} {q}**:"
         )
 
     elif data.startswith("add_q_"):
@@ -1178,8 +1179,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         await query.answer()
         await query.message.edit_text(
             f"📺 **Season:** `{season}` | 🎞 **Quality:** `{q}`\n\n"
-            f"🔗 Send the **@{FILE_STORE_BOT} `genlink`** (or start code) for **{season} {q}**:\n\n"
-            f"*(Example: `https://t.me/{FILE_STORE_BOT}?start=xxxxx`)*"
+            f"🔗 Send the **short link** (e.g. `https://shrtslug.biz/99YtQ`) or **@{FILE_STORE_BOT} `genlink`** for **{season} {q}**:"
         )
 
     elif data == "add_finish":
@@ -1310,7 +1310,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         state["step"] = "EDIT_LINK"
         await query.answer()
         await query.message.edit_text(
-            f"🔗 Send the **new @{FILE_STORE_BOT} `genlink`** for **{season} • {COMBINED_QUALITY} ({q})**:"
+            f"🔗 Send the **new short link** (e.g. `https://shrtslug.biz/99YtQ`) or **@{FILE_STORE_BOT} `genlink`** for **{season} • {COMBINED_QUALITY} ({q})**:"
         )
 
     elif data.startswith("rem_csq_"):
@@ -1353,7 +1353,7 @@ async def callback_handler(client: Client, query: CallbackQuery):
         state["step"] = "EDIT_LINK"
         await query.answer()
         await query.message.edit_text(
-            f"🔗 Send the **new @{FILE_STORE_BOT} `genlink`** for **{season} • {q}**:"
+            f"🔗 Send the **new short link** (e.g. `https://shrtslug.biz/99YtQ`) or **@{FILE_STORE_BOT} `genlink`** for **{season} • {q}**:"
         )
 
     elif data.startswith("rem_sq_"):
