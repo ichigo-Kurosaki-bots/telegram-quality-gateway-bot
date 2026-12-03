@@ -23,8 +23,10 @@ FILE_STORE_BOT = os.environ.get("FILE_STORE_BOT", "AeroFilesStores_bot").lstrip(
 MADE_FOR_BOT = os.environ.get("MADE_FOR_BOT", "Aero_Anime_Index").lstrip("@")
 UPDATES_CHANNEL = os.environ.get("UPDATES_CHANNEL", "Aero_Unity").lstrip("@")
 SUPPORT_GROUP = os.environ.get("SUPPORT_GROUP", "Coders_Grp").lstrip("@")
+TUTORIAL_CHANNEL = os.environ.get("TUTORIAL_CHANNEL", "Aero_Video_Tutorial").lstrip("@")
 DEVELOPER_USERNAME = os.environ.get("DEVELOPER_USERNAME", "Mr_Mohammed_29").lstrip("@")
-BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.7.2")
+TUTORIAL_URL = os.environ.get("TUTORIAL_URL", f"https://t.me/{TUTORIAL_CHANNEL}/4").strip()
+BUILD_VERSION = os.environ.get("BUILD_VERSION", "v1.7.4")
 TIMEZONE = os.environ.get("TIMEZONE", "Asia/Kolkata")
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -529,6 +531,9 @@ def build_user_qualities_keyboard(post_id: str, season: str, qualities: dict) ->
     if comb_map:
         buttons.append([InlineKeyboardButton(f"• {COMBINED_QUALITY} •", callback_data=f"view_comb_{post_id}_{season}")])
 
+    if TUTORIAL_URL:
+        buttons.append([InlineKeyboardButton("• ᴡᴀᴛᴄʜ ᴛᴜᴛᴏʀɪᴀʟ •", url=TUTORIAL_URL)])
+
     buttons.append([InlineKeyboardButton("⬅️ Back to Seasons", callback_data=f"view_back_{post_id}")])
     buttons.append([
         InlineKeyboardButton("• ᴜᴘᴅᴀᴛᴇs •", url=f"https://t.me/{UPDATES_CHANNEL}"),
@@ -554,6 +559,9 @@ def build_user_combined_qualities_keyboard(post_id: str, season: str, comb_map: 
                 row = []
     if row:
         buttons.append(row)
+
+    if TUTORIAL_URL:
+        buttons.append([InlineKeyboardButton("• ᴡᴀᴛᴄʜ ᴛᴜᴛᴏʀɪᴀʟ •", url=TUTORIAL_URL)])
 
     buttons.append([InlineKeyboardButton("⬅️ Back to Qualities", callback_data=f"view_s_{post_id}_{season}")])
     buttons.append([
